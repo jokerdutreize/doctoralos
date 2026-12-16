@@ -15,16 +15,18 @@ class UserManager(BaseUserManager):
     def create_superuser(self, email, password=None, **extra_fields):
         extra_fields.setdefault("is_staff", True)
         extra_fields.setdefault("is_superuser", True)
-        extra_fields.setdefault("role", "admin")
+        extra_fields.setdefault("role", "super_admin")
         return self.create_user(email, password, **extra_fields)
 
 
 class User(AbstractBaseUser, PermissionsMixin):
     ROLE_CHOICES = [
-        ("doctor",      "Doctor"),
-        ("nurse",       "Nurse"),
-        ("admin",       "Administrator"),
-        ("researcher",  "Researcher"),
+        ("super_admin",  "Super Administrator"),
+        ("admin",        "Administrator"),
+        ("doctor",       "Doctor"),
+        ("nurse",        "Nurse"),
+        ("receptionist", "Receptionist"),
+        ("researcher",   "Researcher"),
     ]
 
     email      = models.EmailField(unique=True, db_index=True)
@@ -33,6 +35,11 @@ class User(AbstractBaseUser, PermissionsMixin):
     role       = models.CharField(max_length=20, choices=ROLE_CHOICES, default="doctor")
     is_active  = models.BooleanField(default=True)
     is_staff   = models.BooleanField(default=False)
+    # Per-user deviations from the role's default permissions:
+    # {"patients.create": true, "patients.edit_clinical": false}.
+    # See accounts/rbac.py — only values that differ from the role default are kept.
+    permission_overrides = models.JSONField(default=dict, blank=True)
+    phone      = models.CharField(max_length=30, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -54,6 +61,14 @@ class User(AbstractBaseUser, PermissionsMixin):
 
     def get_short_name(self) -> str:
         return self.first_name
+
+    @property
+    def permissions(self) -> set:
+        from .rbac import effective_permissions
+        return effective_permissions(self)
+
+    def has_rbac_perm(self, perm: str) -> bool:
+        return perm in self.permissions
 
 
 class DoctorProfile(models.Model):

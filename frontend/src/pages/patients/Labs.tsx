@@ -8,6 +8,8 @@ import {
 import { usePatient } from '../../contexts/PatientContext'
 import { patientsApi } from '../../api/patients'
 import { generatePhaseSnapshots } from '../../utils/wltAdapters'
+import { SIMULATED_DATA_ENABLED } from '../../config/simulatedData'
+import { SimulatedBanner } from '../../components/ui/SimulatedData'
 import { theme } from '../../styles/theme'
 import Card from '../../components/ui/Card'
 import LoadingSpinner from '../../components/ui/LoadingSpinner'
@@ -77,8 +79,8 @@ export default function Labs() {
       .finally(() => setLoading(false))
   }, [id])
 
-  // Generate fallback from WLT data if API timepoints are empty
-  const snapshots = selected ? generatePhaseSnapshots(selected) : []
+  // Generated values are only used in demo builds (VITE_ENABLE_SIMULATED_DATA) and are then labelled.
+  const snapshots = SIMULATED_DATA_ENABLED && selected && !(timepoints && timepoints.length) ? generatePhaseSnapshots(selected) : []
 
   // Use real timepoints if available, otherwise fall back to generated
   const rows = timepoints && timepoints.length > 0
@@ -115,25 +117,22 @@ export default function Labs() {
     )
   }
 
-  const isFallback = !rows
+  const isFallback = !rows && snapshots.length > 0
 
   return (
     <div style={{ padding: '20px 28px', display: 'grid', gap: 16 }}>
 
-      {isFallback && (
-        <div style={{
-          padding: '10px 16px', borderRadius: theme.r.md, fontSize: 12,
-          background: '#FFF8E1', color: '#E65100',
-          border: '1px solid #FFE082',
-        }}>
-          {t('laboratory.generatedDisclaimer')}
-        </div>
+      {isFallback && <SimulatedBanner />}
+      {!rows && !isFallback && (
+        <Card><div style={{ padding: '24px 8px', textAlign: 'center', fontSize: 13, color: theme.color.text2 }}>
+          No laboratory results are recorded for this patient.
+        </div></Card>
       )}
 
       {/* Latest values summary */}
       {latest && (
         <Card title={t('laboratory.latestValues')}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12 }}>
+          <div className="dtl-half-sm" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12 }}>
             {[
               { key: 'alt',       val: (latest as Record<string, number | null>).alt       },
               { key: 'ast',       val: (latest as Record<string, number | null>).ast       },

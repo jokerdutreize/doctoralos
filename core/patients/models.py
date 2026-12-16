@@ -58,6 +58,11 @@ class Patient(models.Model):
 
     # ── Clinical status ───────────────────────────────────────────────────────
     status = models.CharField(max_length=15, choices=STATUS_CHOICES, blank=True)
+    # Follow-up dates for survival analysis (time-to-event from operation_date).
+    # Not present in the imported source data; entered by clinical staff.
+    date_of_death      = models.DateField(null=True, blank=True)
+    last_followup_date = models.DateField(null=True, blank=True,
+                                          help_text="Last date the patient was known to be alive.")
 
     # ── Surgery ───────────────────────────────────────────────────────────────
     operation_date = models.DateField(null=True, blank=True)
@@ -71,7 +76,9 @@ class Patient(models.Model):
     bmi                 = models.FloatField(null=True, blank=True)
     meld_score          = models.FloatField(null=True, blank=True)
     child_pugh_score    = models.IntegerField(null=True, blank=True)
-    child_pugh_category = models.CharField(max_length=1, choices=CATEGORY_CHOICES, blank=True)
+    # max_length 2 only so that legacy invalid values (e.g. "10", flagged in
+    # DataQualityFlag) survive unmodified; the API accepts only A/B/C.
+    child_pugh_category = models.CharField(max_length=2, choices=CATEGORY_CHOICES, blank=True)
 
     # ── Operative metrics ─────────────────────────────────────────────────────
     cold_ischemia_time      = models.IntegerField(null=True, blank=True)
@@ -160,6 +167,22 @@ class Patient(models.Model):
         verbose_name="Pre-operative complications",
     )
 
+    # ── Record lifecycle (soft delete + accountability) ──────────────────────
+    is_archived = models.BooleanField(default=False, db_index=True)
+    archived_at = models.DateTimeField(null=True, blank=True)
+    archived_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+        null=True, blank=True, related_name="+",
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+        null=True, blank=True, related_name="+",
+    )
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+        null=True, blank=True, related_name="+",
+    )
+
     # ── Timestamps ────────────────────────────────────────────────────────────
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -185,6 +208,65 @@ class Patient(models.Model):
     def is_critical(self):
         return (self.child_pugh_category == "C" or
                 (self.meld_score is not None and self.meld_score >= 25))
+
+
+class DataQualityFlag(models.Model):
+    """
+    A recorded value that is invalid or needs verification. The patient
+    record itself is never changed by a flag: the value as stored
+    (`recorded_value`) and, where known, the value in the source file
+    (`source_value`) are kept side by side until a clinician resolves it.
+    """
+    SEVERITY_CHOICES = [("error", "Known incorrect"), ("warning", "Needs verification")]
+    STATUS_CHOICES = [("open", "Open"), ("confirmed", "Value confirmed correct"),
+                      ("corrected", "Corrected"), ("dismissed", "Dismissed")]
+
+    patient        = models.ForeignKey(Patient, on_delete=models.CASCADE, related_name="data_quality_flags")
+    field          = models.CharField(max_length=60)
+    code           = models.CharField(max_length=40, db_index=True)
+    severity       = models.CharField(max_length=10, choices=SEVERITY_CHOICES)
+    recorded_value = models.CharField(max_length=120, blank=True)
+    source_value   = models.CharField(max_length=120, blank=True)
+    description    = models.TextField()
+    detected_by    = models.CharField(max_length=80)
+    detected_at    = models.DateTimeField(auto_now_add=True)
+    status         = models.CharField(max_length=10, choices=STATUS_CHOICES, default="open", db_index=True)
+    resolved_by    = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+                                       null=True, blank=True, related_name="+")
+    resolved_at    = models.DateTimeField(null=True, blank=True)
+    resolution_note = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["patient_id", "field"]
+        constraints = [models.UniqueConstraint(fields=["patient", "field", "code"], name="uniq_dq_flag")]
+
+    def __str__(self):
+        return f"{self.patient.patient_id} {self.field}: {self.code} ({self.status})"
+
+
+class PatientAssignment(models.Model):
+    """
+    History of a patient's primary-doctor assignments. The current doctor
+    lives on Patient.primary_doctor; each change closes the open row here
+    (ended_at) and opens a new one.
+    """
+    patient     = models.ForeignKey(Patient, on_delete=models.CASCADE,
+                                    related_name="assignments")
+    doctor      = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+                                    null=True, blank=True, related_name="patient_assignments")
+    assigned_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+                                    null=True, blank=True, related_name="+")
+    assigned_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    ended_at    = models.DateTimeField(null=True, blank=True)
+    note        = models.CharField(max_length=255, blank=True)
+
+    class Meta:
+        ordering     = ["-assigned_at", "-id"]
+        verbose_name = "Patient Assignment"
+
+    def __str__(self):
+        who = self.doctor.get_full_name() if self.doctor else "unassigned"
+        return f"{self.patient.patient_id} → {who} @ {self.assigned_at:%Y-%m-%d}"
 
 
 class PatientTimepoint(models.Model):

@@ -1,14 +1,21 @@
 """
 Analytics views — hospital-wide stats and doctor personal dashboard.
 """
+from datetime import timedelta
+
 from django.db.models import Count, Avg, Q
-from django.db.models.functions import ExtractYear
+from django.db.models.functions import ExtractYear, TruncDate, TruncMonth
 from django.utils import timezone
 from rest_framework.decorators import api_view, permission_classes, authentication_classes
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from accounts import rbac
 from accounts.authentication import UserJWTAuthentication
+from accounts.models import User
+from accounts.permissions import HasPerm
+from audit.models import AuditLog
+from audit.serializers import AuditLogSerializer
 from patients.models import Patient
 
 
@@ -24,13 +31,10 @@ def doctor_dashboard(request):
     """
     user = request.user
 
-    # Assigned patients — doctors see theirs; admins/researchers see all
-    if user.role == "doctor":
-        assigned_qs = Patient.objects.filter(primary_doctor=user)
-    else:
-        assigned_qs = Patient.objects.all()
+    # Patients in the user's scope (doctors: their assigned patients)
+    assigned_qs = rbac.accessible_patients(user)
 
-    all_qs = Patient.objects.all()
+    all_qs = Patient.objects.filter(is_archived=False)
     today  = timezone.now().date()
 
     # Critical patients (CP-C or MELD ≥ 25)
@@ -38,7 +42,8 @@ def doctor_dashboard(request):
         Q(child_pugh_category="C") | Q(meld_score__gte=25)
     ).order_by("-meld_score", "-child_pugh_score")
 
-    critical_patients = [
+    can_clinical = rbac.has_perm(user, "patients.view_clinical")
+    critical_patients = [] if not can_clinical else [
         {
             "id":                p.id,
             "patient_id":        p.patient_id,
@@ -63,8 +68,10 @@ def doctor_dashboard(request):
             scheduled_at__date=today,
             status="scheduled",
         )
-        if user.role == "doctor":
+        scope = rbac.accessible_patient_filter(user)
+        if user.role in rbac.DOCTOR_ROLES:
             today_appts_qs = today_appts_qs.filter(doctor=user)
+        today_appts_qs = today_appts_qs.filter(scope)
         today_appointments = today_appts_qs.count()
         upcoming_appointments = [
             {
@@ -85,6 +92,7 @@ def doctor_dashboard(request):
     try:
         from notifications.models import Notification
         alert_qs = Notification.objects.filter(
+            Q(patient_db_id__isnull=True) | Q(patient_db_id__in=assigned_qs.values("id")),
             is_read=False,
             priority__in=["critical", "high"],
         ).order_by("-created_at")[:5]
@@ -102,8 +110,8 @@ def doctor_dashboard(request):
     except Exception:
         pass
 
-    # Aggregate metrics
-    agg = assigned_qs.aggregate(
+    # Aggregate metrics (clinical values withheld from non-clinical roles)
+    agg = {"avg_meld": None, "avg_age": None, "avg_grwr": None, "avg_regen": None} if not can_clinical else assigned_qs.aggregate(
         avg_meld=Avg("meld_score"),
         avg_age=Avg("age"),
         avg_grwr=Avg("grwr"),
@@ -128,9 +136,9 @@ def doctor_dashboard(request):
         "stats": {
             "assigned_patients":    assigned_qs.count(),
             "alive_patients":       assigned_qs.filter(status="Alive").count(),
-            "critical_patients":    critical_qs.count(),
+            "critical_patients":    critical_qs.count() if can_clinical else 0,
             "today_appointments":   today_appointments,
-            "pending_reviews":      critical_qs.filter(status="Alive").count(),
+            "pending_reviews":      critical_qs.filter(status="Alive").count() if can_clinical else 0,
             "avg_meld":             round(agg["avg_meld"] or 0, 1),
             "avg_age":              round(agg["avg_age"] or 0, 1),
             "total_cohort":         all_qs.count(),
@@ -150,9 +158,12 @@ def doctor_dashboard(request):
 # ── Hospital-wide analytics ───────────────────────────────────────────────────
 
 @api_view(["GET"])
-@permission_classes([AllowAny])
+@authentication_classes([UserJWTAuthentication])
+@permission_classes([IsAuthenticated, HasPerm("patients.view_clinical")])
 def hospital_stats(request):
-    qs    = Patient.objects.all()
+    # Previously public (AllowAny). Now authenticated and limited to the
+    # caller's accessible patients — a doctor sees analytics for their cohort.
+    qs    = rbac.accessible_patients(request.user)
     total = qs.count()
 
     if total == 0:
@@ -170,7 +181,11 @@ def hospital_stats(request):
     agg = qs.aggregate(avg_meld=Avg("meld_score"), avg_age=Avg("age"))
     avg_meld      = round(agg["avg_meld"] or 0, 1)
     avg_age       = round(agg["avg_age"] or 0, 1)
-    survival_rate = round((alive / total) * 100, 1) if total else 0
+    # Proportion alive among patients whose vital status is recorded. Patients
+    # with no recorded status are excluded, not counted as deaths. This is a
+    # crude proportion at last record, not a time-to-event survival estimate.
+    status_recorded = qs.exclude(status="").exclude(status__isnull=True).count()
+    survival_rate = round(((status_recorded - deceased) / status_recorded) * 100, 1) if status_recorded else None
 
     male   = qs.filter(sex=1).count()
     female = qs.filter(sex=2).count()
@@ -247,11 +262,14 @@ def hospital_stats(request):
         yr    = entry["year"]
         yr_qs = qs.filter(operation_date__year=yr)
         yr_total = yr_qs.count()
-        yr_alive  = yr_qs.filter(status="Alive").count()
+        yr_recorded = yr_qs.exclude(status="").exclude(status__isnull=True)
+        yr_known = yr_recorded.count()
+        yr_alive = yr_known - yr_recorded.filter(status="Dead").count()
         survival_by_year.append({
             "year":  yr,
-            "rate":  round((yr_alive / yr_total * 100) if yr_total else 0, 1),
+            "rate":  round(yr_alive / yr_known * 100, 1) if yr_known else None,
             "total": yr_total,
+            "status_recorded": yr_known,
             "alive": yr_alive,
         })
 
@@ -266,6 +284,8 @@ def hospital_stats(request):
             "high_risk":            high_risk,
             "critical":             critical,
             "survival_rate":        survival_rate,
+            "status_recorded":      status_recorded,
+            "status_not_recorded":  total - status_recorded,
             "avg_meld":             avg_meld,
             "avg_age":              avg_age,
             "whole_liver_count":    wlt_count,
@@ -351,3 +371,105 @@ def _empty_response() -> dict:
         "temporal":       {"ops_by_year": [], "survival_by_year": []},
         "recent_activity": [],
     }
+
+
+# ── Super-admin platform overview ─────────────────────────────────────────────
+
+@api_view(["GET"])
+@authentication_classes([UserJWTAuthentication])
+@permission_classes([IsAuthenticated, HasPerm("analytics.platform")])
+def platform_stats(request):
+    """
+    GET /api/analytics/platform/
+    Platform-wide administration overview: accounts, assignments,
+    registrations and recent audited activity.
+    """
+    now       = timezone.now()
+    patients  = Patient.objects.filter(is_archived=False)
+    doctors   = User.objects.filter(role__in=rbac.DOCTOR_ROLES)
+    staff     = User.objects.exclude(role__in=rbac.DOCTOR_ROLES)
+
+    total      = patients.count()
+    assigned   = patients.filter(primary_doctor__isnull=False).count()
+    per_doctor = list(
+        doctors.annotate(count=Count("assigned_patients",
+                                     filter=Q(assigned_patients__is_archived=False)))
+        .order_by("-count", "last_name")
+        .values("id", "first_name", "last_name", "is_active", "count")
+    )
+
+    # Registrations per month over the last 12 months (zero-filled)
+    start = (now - timedelta(days=365)).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    reg_rows = {
+        r["m"].strftime("%Y-%m"): r["n"]
+        for r in Patient.objects.filter(created_at__gte=start)
+        .annotate(m=TruncMonth("created_at")).values("m").annotate(n=Count("id"))
+    }
+    months, cursor = [], start
+    while cursor <= now:
+        key = cursor.strftime("%Y-%m")
+        months.append({"month": key, "label": cursor.strftime("%b %y"), "count": reg_rows.get(key, 0)})
+        cursor = (cursor + timedelta(days=32)).replace(day=1)
+
+    # Audited activity per day, last 14 days (zero-filled)
+    since = (now - timedelta(days=13)).date()
+    act_rows = {
+        r["d"]: r["n"]
+        for r in AuditLog.objects.filter(timestamp__date__gte=since)
+        .annotate(d=TruncDate("timestamp")).values("d").annotate(n=Count("id"))
+    }
+    activity_by_day = [
+        {"date": (since + timedelta(days=i)).isoformat(),
+         "label": (since + timedelta(days=i)).strftime("%d %b"),
+         "count": act_rows.get(since + timedelta(days=i), 0)}
+        for i in range(14)
+    ]
+
+    role_labels = dict(User.ROLE_CHOICES)
+    users_by_role = [
+        {"role": r["role"], "label": role_labels.get(r["role"], r["role"]), "count": r["n"]}
+        for r in User.objects.values("role").annotate(n=Count("id")).order_by("-n")
+    ]
+
+    recent = AuditLog.objects.select_related("user").exclude(action="READ")[:15]
+
+    return Response({
+        "kpis": {
+            "total_patients":    total,
+            "archived_patients": Patient.objects.filter(is_archived=True).count(),
+            "new_patients_30d":  patients.filter(created_at__gte=now - timedelta(days=30)).count(),
+            "assigned_patients": assigned,
+            "unassigned_patients": total - assigned,
+            "active_doctors":    doctors.filter(is_active=True).count(),
+            "inactive_doctors":  doctors.filter(is_active=False).count(),
+            "staff_members":     staff.filter(is_active=True).count(),
+            "total_users":       User.objects.count(),
+            "actions_24h":       AuditLog.objects.filter(timestamp__gte=now - timedelta(hours=24)).count(),
+            "failed_logins_24h": AuditLog.objects.filter(action="LOGIN_FAILED",
+                                                         timestamp__gte=now - timedelta(hours=24)).count(),
+        },
+        "patients_per_doctor": [
+            {"doctor_id": d["id"], "name": f'{d["first_name"]} {d["last_name"]}'.strip(),
+             "is_active": d["is_active"], "count": d["count"]}
+            for d in per_doctor
+        ] + ([{"doctor_id": None, "name": "Unassigned", "is_active": None, "count": total - assigned}]
+             if total - assigned else []),
+        "registrations_by_month": months,
+        "activity_by_day": activity_by_day,
+        "users_by_role": users_by_role,
+        "recent_activity": AuditLogSerializer(recent, many=True).data,
+    })
+
+
+# ── Research workspace (cohort-level, scoped to the caller's patients) ────────
+
+@api_view(["GET"])
+@authentication_classes([UserJWTAuthentication])
+@permission_classes([IsAuthenticated, HasPerm("patients.view_clinical")])
+def research_workspace(request):
+    from .research import research_workspace as build
+    patients = list(rbac.accessible_patients(request.user))
+    perms = rbac.effective_permissions(request.user)
+    scope = ("All active patients" if "patients.view_all" in perms
+             else "Patients assigned to you")
+    return Response(build(patients, scope))

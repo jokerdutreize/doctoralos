@@ -201,20 +201,6 @@ export default function Login() {
           </form>
         </div>
 
-        {/* Demo credentials */}
-        <div style={{
-          marginTop: 18, padding: '12px 16px', borderRadius: 10,
-          background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)',
-          textAlign: 'center',
-        }}>
-          <div style={{ fontSize: 11, fontWeight: 600, color: '#78909C', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 6 }}>
-            Demo Credentials
-          </div>
-          <div style={{ fontSize: 12, color: '#90A4AE' }}>
-            admin@hospital.com &nbsp;·&nbsp; <span style={{ color: '#B0BEC5' }}>REMOVED-password</span>
-          </div>
-        </div>
-
         <div style={{ textAlign: 'center', marginTop: 20, fontSize: 11, color: '#546E7A' }}>
           Protected by hospital-grade security · All access is logged
         </div>

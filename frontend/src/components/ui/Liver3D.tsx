@@ -15,6 +15,7 @@
 import { useRef, useMemo } from 'react'
 import { Canvas, useFrame } from '@react-three/fiber'
 import { OrbitControls, Environment, Float } from '@react-three/drei'
+import { childPughBadge } from '../../utils/childPugh'
 import * as THREE from 'three'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -259,7 +260,7 @@ export default function Liver3D({ params, height = 320 }: Liver3DProps) {
         textAlign: 'center', fontSize: 10, color: '#555', letterSpacing: '0.05em',
       }}>
         {[
-          params.childPughCategory ? `CP-${params.childPughCategory}` : null,
+          params.childPughCategory ? `CP-${childPughBadge(params.childPughCategory).text}` : null,
           params.diagnosisCoexisting === 4 ? 'HCC' : null,
         ].filter(Boolean).join('  ·  ')}
       </div>

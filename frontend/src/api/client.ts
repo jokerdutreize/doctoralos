@@ -25,6 +25,39 @@ function authHeaders(extra: Record<string, string> = {}): Record<string, string>
   return h
 }
 
+/**
+ * Error thrown for non-2xx responses. `fields` carries DRF per-field
+ * validation messages so forms can show them next to the right input.
+ */
+export class ApiError extends Error {
+  status: number
+  fields: Record<string, string>
+
+  constructor(status: number, body: unknown) {
+    const fields: Record<string, string> = {}
+    let detail: string | undefined
+    if (Array.isArray(body)) {
+      detail = body.map(String).join(' ')
+    } else if (body && typeof body === 'object') {
+      for (const [k, v] of Object.entries(body as Record<string, unknown>)) {
+        const text = Array.isArray(v) ? v.map(String).join(' ') : typeof v === 'string' ? v : JSON.stringify(v)
+        if (k === 'detail' || k === 'non_field_errors') detail = text
+        else fields[k] = text
+      }
+    }
+    const first = Object.entries(fields)[0]
+    super(
+      detail
+      ?? (first ? `${first[0].replace(/_/g, ' ')}: ${first[1]}` : undefined)
+      ?? (status === 403 ? 'You do not have permission to perform this action.'
+        : status === 404 ? 'Not found, or you do not have access to it.'
+        : `API error ${status}`),
+    )
+    this.status = status
+    this.fields = fields
+  }
+}
+
 export async function apiFetch<T>(
   path: string,
   options: RequestInit = {},
@@ -40,8 +73,7 @@ export async function apiFetch<T>(
 
   if (!r.ok) {
     const body = await r.json().catch(() => ({}))
-    const msg  = (body as Record<string, string>).detail ?? `API error ${r.status}`
-    throw new Error(msg)
+    throw new ApiError(r.status, body)
   }
 
   if (r.status === 204) return undefined as T

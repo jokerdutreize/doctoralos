@@ -11,6 +11,10 @@ services:
         value: "False"
       - key: DJANGO_SECRET_KEY
         generateValue: true
+      # Persistent PostgreSQL connection string (required in production; the
+      # app refuses to start without it). Set it in the Render dashboard.
+      - key: DATABASE_URL
+        sync: false
       - key: FRONTEND_HOST
         fromService:
           type: web

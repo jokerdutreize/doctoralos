@@ -1,28 +1,33 @@
 """
-Seed default users for development.
+Seed default users for DEVELOPMENT ONLY. Refuses to run unless DEBUG is on.
+
+Each account gets a random password, printed once (or set
+SEED_USERS_PASSWORD to use one known local password for all of them).
 
 Usage:
     python manage.py seed_users
     python manage.py seed_users --clear
 """
-from django.core.management.base import BaseCommand
+import os
+import secrets
+
+from django.conf import settings
+from django.core.management.base import BaseCommand, CommandError
 from accounts.models import User, DoctorProfile
 
 
 USERS = [
     {
         "email":      "admin@hospital.com",
-        "password":   "REMOVED-password",
         "first_name": "Admin",
         "last_name":  "User",
-        "role":       "admin",
+        "role":       "super_admin",
         "is_staff":   True,
         "is_superuser": True,
         "profile": None,
     },
     {
         "email":      "dr.chen@hospital.com",
-        "password":   "REMOVED-password",
         "first_name": "Wei",
         "last_name":  "Chen",
         "role":       "doctor",
@@ -37,7 +42,6 @@ USERS = [
     },
     {
         "email":      "dr.martin@hospital.com",
-        "password":   "REMOVED-password",
         "first_name": "Sophie",
         "last_name":  "Martin",
         "role":       "doctor",
@@ -52,7 +56,6 @@ USERS = [
     },
     {
         "email":      "nurse.lee@hospital.com",
-        "password":   "REMOVED-password",
         "first_name": "Ji-Young",
         "last_name":  "Lee",
         "role":       "nurse",
@@ -61,8 +64,16 @@ USERS = [
         "profile": None,
     },
     {
+        "email":      "reception@hospital.com",
+        "first_name": "Maria",
+        "last_name":  "Lopez",
+        "role":       "receptionist",
+        "is_staff":   False,
+        "is_superuser": False,
+        "profile": None,
+    },
+    {
         "email":      "researcher@hospital.com",
-        "password":   "REMOVED-password",
         "first_name": "Amir",
         "last_name":  "Hassan",
         "role":       "researcher",
@@ -81,6 +92,9 @@ class Command(BaseCommand):
                             help="Delete all users before seeding")
 
     def handle(self, *args, **options):
+        if not settings.DEBUG:
+            raise CommandError("seed_users is for development only (DEBUG is off). "
+                               "Use create_super_admin in production.")
         if options["clear"]:
             count = User.objects.count()
             User.objects.all().delete()
@@ -89,7 +103,7 @@ class Command(BaseCommand):
         created = updated = 0
         for data in USERS:
             profile_data = data.pop("profile")
-            password     = data.pop("password")
+            password     = os.environ.get("SEED_USERS_PASSWORD") or secrets.token_urlsafe(12)
 
             user, is_new = User.objects.update_or_create(
                 email=data["email"],
@@ -105,15 +119,12 @@ class Command(BaseCommand):
 
             if is_new:
                 created += 1
-                self.stdout.write(f"  Created  {user.email}  ({user.role})")
+                self.stdout.write(f"  Created  {user.email}  ({user.role})  password: {password}")
             else:
                 updated += 1
-                self.stdout.write(f"  Updated  {user.email}  ({user.role})")
+                self.stdout.write(f"  Updated  {user.email}  ({user.role})  password: {password}")
 
         self.stdout.write(self.style.SUCCESS(
             f"\nDone. Created: {created}  Updated: {updated}"
         ))
-        self.stdout.write("\nCredentials:")
-        self.stdout.write("  admin@hospital.com    / REMOVED-password    (admin)")
-        self.stdout.write("  dr.chen@hospital.com  / REMOVED-password   (doctor)")
-        self.stdout.write("  dr.martin@hospital.com / REMOVED-password  (doctor)")
+        self.stdout.write("Passwords are shown once; store them in a password manager.")

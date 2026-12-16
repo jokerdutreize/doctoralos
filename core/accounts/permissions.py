@@ -1,45 +1,29 @@
-"""Role-based permission classes for the Doctor model."""
+"""DRF permission classes backed by accounts.rbac."""
 from rest_framework.permissions import BasePermission
 
+from .rbac import has_perm, is_super_admin
 
-class IsDoctor(BasePermission):
-    """Any authenticated doctor."""
+
+class IsSuperAdmin(BasePermission):
+    message = "Super administrator access required."
+
     def has_permission(self, request, view):
-        return bool(request.user and getattr(request.user, "is_authenticated", False))
+        return is_super_admin(request.user)
 
 
-class IsAdministrator(BasePermission):
-    def has_permission(self, request, view):
-        return bool(
-            request.user
-            and getattr(request.user, "is_authenticated", False)
-            and request.user.role == "administrator"
-        )
+def HasPerm(*perms: str, any_of: bool = False):
+    """
+    Build a permission class requiring every listed permission
+    (or at least one of them with ``any_of=True``)::
 
+        permission_classes = [HasPerm("audit.view")]
+    """
+    class _HasPerm(BasePermission):
+        message = "You do not have permission to perform this action."
 
-class IsSurgeon(BasePermission):
-    def has_permission(self, request, view):
-        return bool(
-            request.user
-            and getattr(request.user, "is_authenticated", False)
-            and request.user.role in ("administrator", "surgeon")
-        )
+        def has_permission(self, request, view):
+            checks = [has_perm(request.user, p) for p in perms]
+            return any(checks) if any_of else all(checks)
 
-
-class IsHepOrSurgeon(BasePermission):
-    """Hepatologist or Transplant Surgeon (and admins)."""
-    def has_permission(self, request, view):
-        return bool(
-            request.user
-            and getattr(request.user, "is_authenticated", False)
-            and request.user.role in ("administrator", "surgeon", "hepatologist")
-        )
-
-
-class IsResearcher(BasePermission):
-    def has_permission(self, request, view):
-        return bool(
-            request.user
-            and getattr(request.user, "is_authenticated", False)
-            and request.user.role in ("administrator", "researcher")
-        )
+    _HasPerm.__name__ = f"HasPerm({', '.join(perms)})"
+    return _HasPerm

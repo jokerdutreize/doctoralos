@@ -131,3 +131,17 @@ input[type="range"]::-moz-range-thumb {
   from { opacity: 0; transform: translateY(-6px); }
   to   { opacity: 1; transform: translateY(0); }
 }
+
+/* ── Page container (responsive padding) ─────────────────────────────────── */
+.dtl-page { padding: 24px 28px; }
+@media (max-width: 760px) {
+  .dtl-page { padding: 16px 12px; }
+  /* Top bar: keep notifications and the user menu reachable on phones */
+  .dtl-topbar { padding: 0 10px !important; gap: 6px !important; }
+  .dtl-hide-sm { display: none !important; }
+  .dtl-profile-header { padding: 12px 12px 0 !important; }
+  /* Fixed desktop grids collapse on phones (desktop layout unchanged) */
+  .dtl-stack-sm { grid-template-columns: minmax(0, 1fr) !important; }
+  .dtl-half-sm  { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  .dtl-topbar kbd, .dtl-topbar .dtl-kbd { display: none !important; }
+}

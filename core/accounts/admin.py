@@ -18,7 +18,8 @@ class UserAdmin(BaseUserAdmin):
     ordering        = ["email"]
     fieldsets       = (
         (None,           {"fields": ("email", "password")}),
-        ("Personal",     {"fields": ("first_name", "last_name", "role")}),
+        ("Personal",     {"fields": ("first_name", "last_name", "phone", "role")}),
+        ("Access",       {"fields": ("permission_overrides",)}),
         ("Permissions",  {"fields": ("is_active", "is_staff", "is_superuser",
                                      "groups", "user_permissions")}),
         ("Timestamps",   {"fields": ("last_login", "created_at")}),

@@ -22,7 +22,14 @@
     "reports": "报告",
     "settings": "设置",
     "auditLogs": "审计日志",
-    "admin": "管理"
+    "admin": "管理",
+    "adminDashboard": "管理仪表板",
+    "userManagement": "医生与员工",
+    "patientManagement": "患者行政管理",
+    "patientManagementGroup": "患者管理",
+    "researchWorkspace": "研究工作区",
+    "activityLog": "活动日志",
+    "administration": "系统管理"
   },
   "common": {
     "loading": "加载中…",
@@ -85,7 +92,12 @@
     "surgeon": "移植外科医生",
     "hepatologist": "肝病科医生",
     "resident": "住院医师",
-    "researcher": "研究员"
+    "researcher": "研究员",
+    "super_admin": "超级管理员",
+    "admin": "管理员",
+    "doctor": "医生",
+    "nurse": "护士",
+    "receptionist": "前台接待"
   },
   "dashboard": {
     "title": "仪表板",
@@ -181,6 +193,10 @@
     "tabMedication": "药物",
     "tabImaging": "影像",
     "tabAi": "AI洞察",
+    "tabMedicalHistory": "病史",
+    "tabRisk": "风险预测",
+    "tabResearch": "研究",
+    "tabDocuments": "文档",
     "loadingPatient": "加载患者中…",
     "managingPhysician": "主治医生",
     "demographics": "基本信息",
@@ -476,7 +492,7 @@
     "subtitle": "肝脏移植项目概览",
     "totalPatients": "总患者数",
     "totalPatientsSub": "移植项目入组",
-    "alivePatients": "存活患者",
+    "alivePatients": "存活（已记录状态）",
     "aliveFollowup": "活跃随访",
     "highRisk": "高风险",
     "highRiskSub": "MELD≥25或Child-Pugh C级",
@@ -488,8 +504,8 @@
     "avgAgeSub": "移植时年龄",
     "deceased": "已故",
     "deceasedSub": "队列总数",
-    "followupRate": "随访率",
-    "followupRateSub": "有活跃随访的患者",
+    "followupRate": "生存状态记录率",
+    "followupRateSub": "有存活/死亡状态记录的患者",
     "transplantPrograms": "移植项目",
     "livingDonorProc": "活体供体手术",
     "deceasedDonorProc": "遗体供体手术",
@@ -497,7 +513,7 @@
     "transplantsByYearSub": "年度手术量",
     "wltSltByYear": "WLT与SLT年度分布",
     "survivalRate": "各队列生存率",
-    "survivalRateSub": "各手术年份随访存活率",
+    "survivalRateSub": "各手术年份中有记录状态患者的存活比例（非生存时间分析）",
     "survivalPct": "存活率%",
     "patients": "患者",
     "recentActivity": "近期动态",
@@ -519,6 +535,7 @@
     "navRiskDesc": "AI驱动的结果评估",
     "navResearch": "研究模块",
     "navResearchDesc": "队列分析与统计",
-    "loadError": "无法加载医院分析数据，Django是否正在运行？"
+    "loadError": "无法加载医院分析数据，Django是否正在运行？",
+    "aliveOfRecorded": "共 {{n}} 名患者有记录状态"
   }
 }

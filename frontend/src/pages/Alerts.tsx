@@ -6,6 +6,7 @@ import { theme } from '../styles/theme'
 import Card from '../components/ui/Card'
 import LoadingSpinner from '../components/ui/LoadingSpinner'
 import { usePatient } from '../contexts/PatientContext'
+import { childPughBadge } from '../utils/childPugh'
 import { useNavigate } from 'react-router-dom'
 
 export default function Alerts() {
@@ -65,10 +66,10 @@ export default function Alerts() {
               {p.child_pugh_category && (
                 <span style={{
                   fontSize: 11, fontWeight: 700, padding: '3px 8px', borderRadius: theme.r.xl,
-                  background: p.child_pugh_category === 'C' ? '#FFEBEE' : '#FFF3E0',
-                  color: p.child_pugh_category === 'C' ? '#C62828' : '#E65100',
+                  background: childPughBadge(p.child_pugh_category).bg,
+                  color: childPughBadge(p.child_pugh_category).color,
                 }}>
-                  CP-{p.child_pugh_category}
+                  CP-{childPughBadge(p.child_pugh_category).text}
                 </span>
               )}
               <span style={{

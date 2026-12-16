@@ -5,13 +5,15 @@ import { getDoctorDashboard } from '../api/analytics'
 import { theme } from '../styles/theme'
 import TransplantBadge from '../components/ui/TransplantBadge'
 import { TRANSPLANT_PROGRAMS } from '../config/transplantPrograms'
+import { childPughBadge } from '../utils/childPugh'
 import type { DoctorDashboardData, CriticalPatientSummary } from '../types'
 
 // ── Palette helpers ────────────────────────────────────────────────────────────
 function cpColor(cat: string) {
   return cat === 'A' ? { bg: '#ECFDF5', color: '#065F46' }
        : cat === 'B' ? { bg: '#FFF3E0', color: '#92400E' }
-       :               { bg: '#FEF2F2', color: '#7F1D1D' }
+       : cat === 'C' ? { bg: '#FEF2F2', color: '#7F1D1D' }
+       :               { bg: '#ECEFF1', color: '#455A64' }   // missing or invalid class
 }
 function priorityColor(p: string) {
   return p === 'critical' ? { bg: '#FEF2F2', color: '#B71C1C', dot: '#DC2626' }
@@ -20,8 +22,8 @@ function priorityColor(p: string) {
 }
 function roleLabel(role: string, t: (k: string) => string) {
   const map: Record<string, string> = {
-    doctor: t('roles.surgeon'), nurse: t('roles.resident'),
-    admin: t('roles.administrator'), researcher: t('roles.researcher'),
+    doctor: t('roles.doctor'), nurse: t('roles.nurse'), receptionist: t('roles.receptionist'),
+    admin: t('roles.administrator'), super_admin: t('roles.super_admin'), researcher: t('roles.researcher'),
   }
   return map[role] ?? role
 }
@@ -152,7 +154,7 @@ function CriticalRow({ p, onClick }: { p: CriticalPatientSummary & { transplant_
       </td>
       <td style={TD}>
         <span style={{ padding: '2px 7px', borderRadius: 999, fontSize: 10, fontWeight: 700, ...cp }}>
-          CP-{p.child_pugh || '?'}
+          CP-{p.child_pugh ? childPughBadge(p.child_pugh).text : '?'}
         </span>
       </td>
       <td style={TD}>
@@ -239,7 +241,7 @@ export default function DoctorDashboard() {
       <div style={{ fontSize: 10, fontWeight: 700, color: theme.color.muted, textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 12 }}>
         {t('dashboard.transplantPrograms')}
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 14, marginBottom: 22 }}>
+      <div className="dtl-stack-sm" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 14, marginBottom: 22 }}>
         <ProgramCard program="WHOLE_LIVER" count={stats.whole_liver_count ?? 0} sub={t('dashboard.wholeOrganRecipients')} />
         <ProgramCard program="SPLIT_LIVER" count={stats.split_liver_count  ?? 0} sub={t('dashboard.partialGraftRecipients')} />
       </div>
@@ -248,13 +250,13 @@ export default function DoctorDashboard() {
       <div style={{ fontSize: 10, fontWeight: 700, color: theme.color.muted, textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 12 }}>
         {t('dashboard.clinicalOverview')}
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 14, marginBottom: 14 }}>
+      <div className="dtl-half-sm" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 14, marginBottom: 14 }}>
         <StatCard label={t('dashboard.assignedPatients')} value={stats.assigned_patients} sub={t('dashboard.aliveCount', { n: stats.alive_patients })} accent={theme.color.primary} icon={IcoUsers} />
         <StatCard label={t('dashboard.criticalPatients')} value={stats.critical_patients} sub={t('dashboard.meldCpThreshold')} accent="#DC2626" icon={IcoAlert} />
         <StatCard label={t('dashboard.todayFollowup')}    value={stats.today_appointments} sub={t('dashboard.scheduledAppointments')} accent="#7C3AED" icon={IcoCalendar} />
         <StatCard label={t('dashboard.avgMeld')}          value={stats.avg_meld}           sub={t('dashboard.avgAgeLabel', { n: stats.avg_age })} accent="#D97706" icon={IcoBar} />
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 14, marginBottom: 28 }}>
+      <div className="dtl-half-sm" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 14, marginBottom: 28 }}>
         <StatCard label={t('research.cohortSize')} value={stats.total_cohort}    sub={t('dashboard.totalPatients')} />
         <StatCard label={t('dashboard.pendingReviews')}  value={stats.pending_reviews} sub={t('dashboard.criticalAlive')} accent="#E65100" />
         <StatCard label={t('dashboard.avgGrwr')}         value={stats.avg_grwr > 0 ? `${stats.avg_grwr.toFixed(2)}%` : '—'} sub={t('dashboard.graftToRecipient')} />
@@ -262,7 +264,7 @@ export default function DoctorDashboard() {
       </div>
 
       {/* ── Two-column body ─────────────────────────────────────────────────── */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr minmax(260px, 360px)', gap: 20, alignItems: 'start' }}>
+      <div className="dtl-stack-sm" style={{ display: 'grid', gridTemplateColumns: '1fr minmax(260px, 360px)', gap: 20, alignItems: 'start' }}>
 
         {/* Left — critical patients */}
         <div style={{ background: theme.color.surface, border: `1px solid ${theme.color.border}`, borderRadius: theme.r.lg, overflow: 'hidden' }}>

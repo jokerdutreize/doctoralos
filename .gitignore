@@ -19,3 +19,19 @@ frontend/dist/
 .env.local
 core/.env
 frontend/.env.local
+
+# Local databases (development data and patient records must never be committed;
+# production uses DATABASE_URL)
+*.sqlite3
+*.sqlite3-journal
+core/db.sqlite3
+
+# Patient-level data exports and fixtures (regenerate locally; never commit)
+ml-service/data/
+core/patients/fixtures/wlt_seed.json
+*.csv
+*.xlsx
+*.dump
+*.sql
+WLT_PATIENTS*.txt
+.dtl-local/

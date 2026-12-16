@@ -1,218 +1,192 @@
-import { useState, useEffect, useCallback } from 'react'
+import { Fragment, useState, useEffect, useCallback } from 'react'
 import { apiFetch } from '../api/client'
+import type { AuditEntry } from '../api/admin'
 import { theme } from '../styles/theme'
 import LoadingSpinner from '../components/ui/LoadingSpinner'
-
-interface AuditLog {
-  id:             number
-  user_email:     string | null
-  user_name:      string
-  action:         string
-  action_display: string
-  resource_type:  string
-  resource_id:    string | null
-  timestamp:      string
-  ip_address:     string | null
-  description:    string
-}
+import { ActionBadge } from '../components/admin/ActivityFeed'
+import {
+  Button, Input, PageHeader, Pager, RoleBadge, SearchInput, Select, TD, TH, fmtDateTime,
+} from '../components/ui/Form'
 
 interface AuditPage {
   count:    number
   next:     string | null
   previous: string | null
-  results:  AuditLog[]
+  results:  AuditEntry[]
 }
 
-const ACTION_COLORS: Record<string, { bg: string; color: string }> = {
-  LOGIN:    { bg: '#E3F2FD', color: '#1565C0' },
-  LOGOUT:   { bg: '#F3E5F5', color: '#6A1B9A' },
-  CREATE:   { bg: '#E8F5E9', color: '#2E7D32' },
-  UPDATE:   { bg: '#FFF3E0', color: '#E65100' },
-  DELETE:   { bg: '#FFEBEE', color: '#C62828' },
-  READ:     { bg: '#ECEFF1', color: '#37474F' },
-  EXPORT:   { bg: '#F9FBE7', color: '#558B2F' },
+const ACTION_GROUPS: { label: string; value: string }[] = [
+  { label: 'All actions', value: '' },
+  { label: 'Patient changes (create / update)', value: 'CREATE,UPDATE' },
+  { label: 'Assignments', value: 'ASSIGN' },
+  { label: 'Archive / restore / delete', value: 'ARCHIVE,RESTORE,DELETE' },
+  { label: 'Account status', value: 'ACTIVATE,DEACTIVATE' },
+  { label: 'Role & permission changes', value: 'PERMISSIONS' },
+  { label: 'Sign-ins', value: 'LOGIN,LOGOUT' },
+  { label: 'Failed sign-ins', value: 'LOGIN_FAILED' },
+]
+
+function ChangeTable({ changes }: { changes: Record<string, unknown> }) {
+  const entries = Object.entries(changes)
+  if (!entries.length) return <span style={{ color: theme.color.muted }}>No field-level details recorded.</span>
+  return (
+    <table style={{ borderCollapse: 'collapse', fontSize: 12 }}>
+      <tbody>
+        {entries.map(([k, v]) => {
+          const pair = Array.isArray(v) && v.length === 2
+          const fmt = (x: unknown) => x === null || x === '' || x === undefined ? '∅' : typeof x === 'object' ? JSON.stringify(x) : String(x)
+          return (
+            <tr key={k}>
+              <td style={{ padding: '3px 14px 3px 0', color: theme.color.muted, fontFamily: 'monospace', verticalAlign: 'top' }}>{k}</td>
+              <td style={{ padding: '3px 0', color: theme.color.text, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+                {pair ? <><span style={{ color: theme.color.danger, textDecoration: 'line-through' }}>{fmt(v[0])}</span>
+                  {' → '}<span style={{ color: theme.color.success }}>{fmt(v[1])}</span></> : fmt(v)}
+              </td>
+            </tr>
+          )
+        })}
+      </tbody>
+    </table>
+  )
 }
 
-function actionStyle(action: string) {
-  return ACTION_COLORS[action] ?? { bg: '#F5F5F5', color: '#616161' }
-}
-
-function fmtTime(iso: string) {
-  const d = new Date(iso)
-  return d.toLocaleString('en-GB', {
-    day: '2-digit', month: 'short', year: 'numeric',
-    hour: '2-digit', minute: '2-digit',
-  })
-}
-
-const TH: React.CSSProperties = {
-  padding: '10px 14px', textAlign: 'left', fontSize: 10, fontWeight: 700,
-  color: theme.color.muted, textTransform: 'uppercase', letterSpacing: '0.05em',
-  borderBottom: `1px solid ${theme.color.border}`, background: theme.color.bg,
-  whiteSpace: 'nowrap',
-}
-const TD: React.CSSProperties = {
-  padding: '10px 14px', fontSize: 12.5, color: theme.color.text2,
-  borderBottom: `1px solid ${theme.color.border}`, whiteSpace: 'nowrap',
-}
-
+/** Platform activity log — who did what, when (requires audit.view). */
 export default function AuditLogs() {
-  const [data, setData]       = useState<AuditPage | null>(null)
-  const [page, setPage]       = useState(1)
-  const [search, setSearch]   = useState('')
-  const [loading, setLoading] = useState(true)
-  const [error, setError]     = useState<string | null>(null)
+  const [data, setData]         = useState<AuditPage | null>(null)
+  const [page, setPage]         = useState(1)
+  const [search, setSearch]     = useState('')
+  const [action, setAction]     = useState('')
+  const [resource, setResource] = useState('')
+  const [from, setFrom]         = useState('')
+  const [to, setTo]             = useState('')
+  const [loading, setLoading]   = useState(true)
+  const [error, setError]       = useState<string | null>(null)
+  const [open, setOpen]         = useState<number | null>(null)
 
   const fetchLogs = useCallback(() => {
-    setLoading(true)
+    setLoading(true); setError(null)
     const params = new URLSearchParams({ page: String(page) })
-    if (search) params.set('search', search)
+    if (search)   params.set('search', search)
+    if (action)   params.set('action', action)
+    if (resource) params.set('resource_type', resource)
+    if (from)     params.set('date_from', from)
+    if (to)       params.set('date_to', to)
     apiFetch<AuditPage>(`/audit/logs/?${params}`)
       .then(setData)
-      .catch(e => setError(String(e)))
+      .catch(e => setError(e instanceof Error ? e.message : String(e)))
       .finally(() => setLoading(false))
-  }, [page, search])
+  }, [page, search, action, resource, from, to])
 
-  useEffect(() => { fetchLogs() }, [fetchLogs])
+  useEffect(() => {
+    const t = setTimeout(fetchLogs, search ? 250 : 0)
+    return () => clearTimeout(t)
+  }, [fetchLogs, search])
 
-  const totalPages = data ? Math.ceil(data.count / 25) : 0
+  const filtered = !!(search || action || resource || from || to)
+  const reset = () => setPage(1)
 
   return (
-    <div style={{ padding: '24px 28px' }}>
-      {/* Header */}
-      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 22 }}>
-        <div>
-          <h1 style={{ fontSize: 22, fontWeight: 700, color: theme.color.text, margin: 0 }}>Audit Logs</h1>
-          <div style={{ fontSize: 13, color: theme.color.text2, marginTop: 3 }}>
-            System access and clinical action history
-            {data && <span style={{ marginLeft: 8, color: theme.color.muted }}>— {data.count.toLocaleString()} events</span>}
-          </div>
-        </div>
-        <input
-          value={search}
-          onChange={e => { setSearch(e.target.value); setPage(1) }}
-          placeholder="Search user, action, resource…"
-          style={{
-            padding: '8px 14px', borderRadius: theme.r.md, fontSize: 13,
-            border: `1px solid ${theme.color.border}`, background: theme.color.surface,
-            color: theme.color.text, width: 260, outline: 'none',
-          }}
-        />
+    <div className="dtl-page" style={{ maxWidth: 1600 }}>
+      <PageHeader
+        title="Activity log"
+        subtitle={`Accountability trail for patient records, assignments, accounts and sign-ins${data ? ` — ${data.count.toLocaleString()} events` : ''}`}
+      />
+
+      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 14 }}>
+        <SearchInput value={search} onChange={v => { setSearch(v); reset() }} placeholder="Search user, description, record ID…" />
+        <Select value={action} onChange={e => { setAction(e.target.value); reset() }} style={{ width: 240 }}>
+          {ACTION_GROUPS.map(g => <option key={g.value} value={g.value}>{g.label}</option>)}
+        </Select>
+        <Select value={resource} onChange={e => { setResource(e.target.value); reset() }} style={{ width: 150 }}>
+          <option value="">All records</option>
+          <option value="Patient">Patients</option>
+          <option value="User">Accounts</option>
+          <option value="ClinicalEvent">Clinical events</option>
+          <option value="Appointment">Appointments</option>
+        </Select>
+        <Input type="date" value={from} onChange={e => { setFrom(e.target.value); reset() }} style={{ width: 150 }} aria-label="From date" />
+        <Input type="date" value={to} onChange={e => { setTo(e.target.value); reset() }} style={{ width: 150 }} aria-label="To date" />
+        {filtered && (
+          <Button size="sm" variant="subtle" onClick={() => {
+            setSearch(''); setAction(''); setResource(''); setFrom(''); setTo(''); reset()
+          }}>Clear filters</Button>
+        )}
       </div>
 
-      {/* Table */}
-      <div style={{
-        background: theme.color.surface, border: `1px solid ${theme.color.border}`,
-        borderRadius: theme.r.lg, overflow: 'hidden',
-      }}>
-        {loading ? (
-          <div style={{ padding: '48px 0', display: 'flex', justifyContent: 'center' }}>
-            <LoadingSpinner />
-          </div>
+      <div style={{ background: theme.color.surface, border: `1px solid ${theme.color.border}`,
+                    borderRadius: theme.r.lg, overflow: 'hidden', boxShadow: theme.shadow.sm }}>
+        {loading && !data ? (
+          <LoadingSpinner />
         ) : error ? (
           <div style={{ padding: '40px 24px', color: theme.color.danger, textAlign: 'center' }}>
-            <strong>Failed to load audit logs</strong>
+            <strong>Failed to load the activity log</strong>
             <div style={{ fontSize: 12, marginTop: 4, color: theme.color.muted }}>{error}</div>
           </div>
         ) : !data || data.results.length === 0 ? (
           <div style={{ padding: '48px 24px', textAlign: 'center', color: theme.color.muted, fontSize: 13 }}>
-            No audit events recorded yet.
+            {filtered ? 'No events match these filters.' : 'No activity recorded yet.'}
           </div>
         ) : (
-          <div style={{ overflowX: 'auto' }}>
+          <div style={{ overflowX: 'auto', opacity: loading ? 0.6 : 1 }}>
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead>
                 <tr>
-                  <th style={TH}>Time</th>
-                  <th style={TH}>User</th>
+                  <th style={TH}>Date &amp; time</th>
+                  <th style={TH}>Performed by</th>
                   <th style={TH}>Action</th>
-                  <th style={TH}>Resource</th>
+                  <th style={TH}>Record</th>
                   <th style={TH}>Description</th>
                   <th style={TH}>IP</th>
                 </tr>
               </thead>
               <tbody>
-                {data.results.map(log => {
-                  const ac = actionStyle(log.action)
-                  return (
-                    <tr key={log.id}
-                      onMouseEnter={e => (e.currentTarget.style.background = theme.color.bg)}
-                      onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
-                    >
+                {data.results.map(log => (
+                  <Fragment key={log.id}>
+                    <tr onClick={() => setOpen(o => o === log.id ? null : log.id)} style={{ cursor: 'pointer',
+                        background: open === log.id ? theme.color.bg : undefined }}>
+                      <td style={TD}><span style={{ fontFamily: 'monospace', fontSize: 12 }}>{fmtDateTime(log.timestamp)}</span></td>
                       <td style={TD}>
-                        <span style={{ fontFamily: 'monospace', fontSize: 12 }}>
-                          {fmtTime(log.timestamp)}
-                        </span>
-                      </td>
-                      <td style={TD}>
-                        <div style={{ fontWeight: 600, color: theme.color.text, fontSize: 12.5 }}>
-                          {log.user_name}
+                        <div style={{ fontWeight: 600, color: theme.color.text, fontSize: 12.5, display: 'flex', gap: 6, alignItems: 'center' }}>
+                          {log.user_name} {log.user_role && <RoleBadge role={log.user_role} />}
                         </div>
-                        {log.user_email && (
-                          <div style={{ fontSize: 11, color: theme.color.muted }}>{log.user_email}</div>
-                        )}
+                        {log.user_email && <div style={{ fontSize: 11, color: theme.color.muted }}>{log.user_email}</div>}
                       </td>
-                      <td style={TD}>
-                        <span style={{
-                          padding: '2px 8px', borderRadius: 999, fontSize: 11, fontWeight: 700,
-                          background: ac.bg, color: ac.color,
-                        }}>
-                          {log.action_display || log.action}
-                        </span>
-                      </td>
+                      <td style={TD}><ActionBadge action={log.action} label={log.action_display} /></td>
                       <td style={TD}>
                         <span style={{ color: theme.color.text }}>{log.resource_type}</span>
-                        {log.resource_id && (
-                          <span style={{ color: theme.color.muted, marginLeft: 4 }}>#{log.resource_id}</span>
+                        {log.resource_id && <span style={{ color: theme.color.muted, marginLeft: 4 }}>#{log.resource_id}</span>}
+                        {log.patient_label && log.resource_type !== 'Patient' && (
+                          <div style={{ fontSize: 11, color: theme.color.muted }}>Patient {log.patient_label}</div>
+                        )}
+                        {log.patient_label && log.resource_type === 'Patient' && (
+                          <div style={{ fontSize: 11, color: theme.color.muted }}>{log.patient_label}</div>
                         )}
                       </td>
-                      <td style={{ ...TD, maxWidth: 300, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      <td style={{ ...TD, whiteSpace: 'normal', minWidth: 280, color: theme.color.text }}>
                         {log.description || '—'}
+                        {Object.keys(log.changes ?? {}).length > 0 && (
+                          <span style={{ marginLeft: 6, fontSize: 11, color: theme.color.primary }}>
+                            {open === log.id ? '▾ hide details' : '▸ details'}
+                          </span>
+                        )}
                       </td>
-                      <td style={TD}>
-                        <span style={{ fontFamily: 'monospace', fontSize: 11 }}>
-                          {log.ip_address || '—'}
-                        </span>
-                      </td>
+                      <td style={TD}><span style={{ fontFamily: 'monospace', fontSize: 11 }}>{log.ip_address || '—'}</span></td>
                     </tr>
-                  )
-                })}
+                    {open === log.id && (
+                      <tr>
+                        <td colSpan={6} style={{ ...TD, background: theme.color.bg, whiteSpace: 'normal', padding: '12px 18px' }}>
+                          <ChangeTable changes={log.changes ?? {}} />
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                ))}
               </tbody>
             </table>
           </div>
         )}
+        {data && <Pager page={page} count={data.count} onPage={setPage} />}
       </div>
-
-      {/* Pagination */}
-      {totalPages > 1 && (
-        <div style={{
-          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-          marginTop: 16, fontSize: 13, color: theme.color.text2,
-        }}>
-          <span>Page {page} of {totalPages}</span>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <button
-              onClick={() => setPage(p => Math.max(1, p - 1))}
-              disabled={page === 1}
-              style={{
-                padding: '6px 14px', borderRadius: theme.r.md, fontSize: 13,
-                border: `1px solid ${theme.color.border}`, background: theme.color.surface,
-                color: page === 1 ? theme.color.muted : theme.color.text, cursor: page === 1 ? 'default' : 'pointer',
-              }}
-            >Previous</button>
-            <button
-              onClick={() => setPage(p => Math.min(totalPages, p + 1))}
-              disabled={page === totalPages}
-              style={{
-                padding: '6px 14px', borderRadius: theme.r.md, fontSize: 13,
-                border: `1px solid ${theme.color.border}`, background: theme.color.surface,
-                color: page === totalPages ? theme.color.muted : theme.color.text,
-                cursor: page === totalPages ? 'default' : 'pointer',
-              }}
-            >Next</button>
-          </div>
-        </div>
-      )}
     </div>
   )
 }

@@ -7,6 +7,7 @@ import { notificationsApi } from '../../api/notifications'
 import { useAuth } from '../../contexts/AuthContext'
 import { usePatient } from '../../contexts/PatientContext'
 import { useTheme } from '../../contexts/ThemeContext'
+import { childPughBadge } from '../../utils/childPugh'
 import type { WLTPatient, AppNotification, NotificationList } from '../../types'
 
 const PRIORITY_COLOR: Record<string, string> = {
@@ -113,10 +114,7 @@ function PatientResultRow({ p, active, onClick }: {
 }) {
   const isAlive   = p.status === 'Alive'
   const txYear    = p.operation_date ? new Date(p.operation_date).getFullYear() : null
-  const cpColor   = p.child_pugh_category === 'C' ? '#C62828'
-                  : p.child_pugh_category === 'B' ? '#E65100' : '#2E7D32'
-  const cpBg      = p.child_pugh_category === 'C' ? '#FFEBEE'
-                  : p.child_pugh_category === 'B' ? '#FFF3E0' : '#E8F5E9'
+  const cp        = childPughBadge(p.child_pugh_category)
   const meldVal   = p.meld_score != null ? Math.round(p.meld_score) : null
   const meldColor = meldVal != null && meldVal >= 25 ? '#B71C1C'
                   : meldVal != null && meldVal >= 15 ? '#E65100' : '#2E7D32'
@@ -155,8 +153,8 @@ function PatientResultRow({ p, active, onClick }: {
         </span>
       )}
       {p.child_pugh_category && (
-        <span style={{ fontSize: 10, fontWeight: 700, padding: '2px 8px', borderRadius: theme.r.xl, flexShrink: 0, background: cpBg, color: cpColor }}>
-          CP-{p.child_pugh_category}
+        <span style={{ fontSize: 10, fontWeight: 700, padding: '2px 8px', borderRadius: theme.r.xl, flexShrink: 0, background: cp.bg, color: cp.color }}>
+          CP-{cp.text}
         </span>
       )}
     </div>
@@ -301,7 +299,7 @@ function GlobalSearch() {
   const activeFilterCount = [filterStatus !== 'all', filterCP !== 'all', filterSex !== 'all'].filter(Boolean).length
 
   return (
-    <div ref={wrapRef} style={{ position: 'relative', flex: 1, maxWidth: 540 }}>
+    <div ref={wrapRef} style={{ position: 'relative', flex: 1, minWidth: 0, maxWidth: 540 }}>
       {/* Input bar */}
       <div style={{
         display: 'flex', alignItems: 'center', gap: 9,
@@ -323,7 +321,7 @@ function GlobalSearch() {
           onFocus={() => setOpen(true)}
           onKeyDown={handleKeyDown}
           placeholder={t('topbar.searchPlaceholder')}
-          style={{ flex: 1, border: 'none', background: 'none', outline: 'none', fontSize: 13, color: theme.color.text }}
+          style={{ flex: 1, minWidth: 0, width: '100%', border: 'none', background: 'none', outline: 'none', fontSize: 13, color: theme.color.text }}
         />
         {/* Active filter badge */}
         {hasActiveFilters && (
@@ -829,9 +827,9 @@ function UserMenu() {
         }}>
           {initials}
         </div>
-        <div style={{ textAlign: 'left', minWidth: 0 }}>
+        <div className="dtl-hide-sm" style={{ textAlign: 'left', minWidth: 0 }}>
           <div style={{ fontSize: 13, fontWeight: 600, color: theme.color.text, whiteSpace: 'nowrap' }}>
-            Dr. {doctor.last_name}
+            {doctor.role === 'doctor' ? `Dr. ${doctor.last_name}` : `${doctor.first_name} ${doctor.last_name}`.trim()}
           </div>
           <div style={{ fontSize: 11, color: theme.color.muted, whiteSpace: 'nowrap' }}>
             {t(`roles.${doctor.role}`, { defaultValue: doctor.role })}
@@ -903,7 +901,7 @@ interface TopbarProps {
 
 export default function Topbar({ sidebarCollapsed, onToggleSidebar }: TopbarProps) {
   return (
-    <header style={{
+    <header className="dtl-topbar" style={{
       height: 56, minWidth: 0,
       background: theme.color.surface,
       borderBottom: `1px solid ${theme.color.border}`,

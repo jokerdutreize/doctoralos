@@ -2,16 +2,26 @@ from rest_framework.decorators import api_view
 from rest_framework.response import Response
 from rest_framework import status
 
+from django.db.models import Q
+
+from accounts import rbac
 from .models import Notification
 from .serializers import NotificationSerializer
 
 
+def _visible(user):
+    """Notifications about patients the user cannot access are hidden."""
+    ids = rbac.accessible_patients(user).values("id")
+    return Notification.objects.filter(Q(patient_db_id__isnull=True) | Q(patient_db_id__in=ids))
+
+
 @api_view(["GET"])
 def list_notifications(request):
-    qs = Notification.objects.all()
+    base = _visible(request.user)
+    qs = base
     if request.query_params.get("unread_only") == "1":
         qs = qs.filter(is_read=False)
-    unread_count = Notification.objects.filter(is_read=False).count()
+    unread_count = base.filter(is_read=False).count()
     return Response({
         "count": qs.count(),
         "unread_count": unread_count,
@@ -22,7 +32,7 @@ def list_notifications(request):
 @api_view(["PATCH"])
 def mark_read(request, pk):
     try:
-        n = Notification.objects.get(pk=pk)
+        n = _visible(request.user).get(pk=pk)
     except Notification.DoesNotExist:
         return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
     n.is_read = True
@@ -32,5 +42,5 @@ def mark_read(request, pk):
 
 @api_view(["POST"])
 def mark_all_read(request):
-    Notification.objects.filter(is_read=False).update(is_read=True)
+    _visible(request.user).filter(is_read=False).update(is_read=True)
     return Response({"detail": "All notifications marked as read."})

@@ -4,11 +4,16 @@ from datetime import timedelta
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-SECRET_KEY = os.environ.get(
-    "DJANGO_SECRET_KEY",
-    "REMOVED-dev-key",
-)
 DEBUG = os.environ.get("DJANGO_DEBUG", "True") == "True"
+
+# The key also signs JWTs (SIMPLE_JWT["SIGNING_KEY"]). Production must supply its
+# own; the previous hard-coded fallback is public (it was committed to git).
+SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
+if not SECRET_KEY:
+    if not DEBUG:
+        from django.core.exceptions import ImproperlyConfigured
+        raise ImproperlyConfigured("DJANGO_SECRET_KEY must be set when DJANGO_DEBUG is False.")
+    SECRET_KEY = "dev-only-insecure-key-not-for-production"
 ALLOWED_HOSTS = ["*"]
 
 INSTALLED_APPS = [
@@ -68,12 +73,26 @@ TEMPLATES = [
 
 WSGI_APPLICATION = "config.wsgi.application"
 
-DATABASES = {
-    "default": {
-        "ENGINE": "django.db.backends.sqlite3",
-        "NAME": BASE_DIR / "db.sqlite3",
+# Production must use a persistent database given by DATABASE_URL (e.g. Render
+# PostgreSQL). The local SQLite file is for development only: it is not in git,
+# and on Render's free tier the disk is wiped on every deploy/restart, so
+# falling back to it in production would silently lose clinical data.
+if os.environ.get("DATABASE_URL"):
+    import environ
+    DATABASES = {"default": environ.Env().db_url("DATABASE_URL")}
+    DATABASES["default"]["CONN_MAX_AGE"] = 60
+elif not DEBUG and os.environ.get("DJANGO_ALLOW_SQLITE") != "True":
+    from django.core.exceptions import ImproperlyConfigured
+    raise ImproperlyConfigured(
+        "DATABASE_URL is not set. Production requires a persistent database; "
+        "set DATABASE_URL (or DJANGO_ALLOW_SQLITE=True for a throwaway instance).")
+else:
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": BASE_DIR / "db.sqlite3",
+        }
     }
-}
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
@@ -138,3 +157,11 @@ SIMPLE_JWT = {
     "AUTH_HEADER_TYPES": ("Bearer",),
     "AUTH_HEADER_NAME": "HTTP_AUTHORIZATION",
 }
+
+# HTTPS hardening in production. Render terminates TLS at its proxy and sets
+# X-Forwarded-Proto. HSTS is left off on purpose: enable it once the final domain is settled.
+if not DEBUG:
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    SECURE_SSL_REDIRECT = True
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True

@@ -42,14 +42,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     doctor: null, access: null, isLoading: !!loadRefresh(),
   })
 
-  // Keep the API client's token in sync with React state
-  useEffect(() => {
-    tokenStore.set(state.access)
-  }, [state.access])
+  // The API client's token is set synchronously wherever a new access token
+  // is obtained (below), not in an effect: child pages run their effects —
+  // and fire their first requests — before a parent's effect, so after a page
+  // reload they would otherwise go out without a token, get a 401, and log
+  // the user out.
 
   // Listen for 401 responses emitted by the API client
   useEffect(() => {
     const handler = () => {
+      tokenStore.set(null)
       clearRefresh()
       setState({ doctor: null, access: null, isLoading: false })
     }
@@ -63,8 +65,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!refresh) return
     authApi.refresh(refresh)
       .then(({ access }) => authApi.me(access).then(doctor => ({ access, doctor })))
-      .then(({ access, doctor }) => setState({ doctor, access, isLoading: false }))
+      .then(({ access, doctor }) => {
+        tokenStore.set(access)
+        setState({ doctor, access, isLoading: false })
+      })
       .catch(() => {
+        tokenStore.set(null)
         clearRefresh()
         setState({ doctor: null, access: null, isLoading: false })
       })
@@ -73,6 +79,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = useCallback(async (email: string, password: string, remember: boolean) => {
     const { access, refresh, doctor } = await authApi.login(email, password)
     storeRefresh(refresh, remember)
+    tokenStore.set(access)
     setState({ doctor, access, isLoading: false })
   }, [])
 
@@ -80,6 +87,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const { access } = state
     const refresh = loadRefresh()
     clearRefresh()
+    tokenStore.set(null)
     setState({ doctor: null, access: null, isLoading: false })
     if (access && refresh) {
       authApi.logout(refresh, access).catch(() => {})
@@ -91,9 +99,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!refresh) return null
     try {
       const { access } = await authApi.refresh(refresh)
+      tokenStore.set(access)
       setState(s => ({ ...s, access }))
       return access
     } catch {
+      tokenStore.set(null)
       clearRefresh()
       setState({ doctor: null, access: null, isLoading: false })
       return null

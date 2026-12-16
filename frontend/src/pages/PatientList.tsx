@@ -8,7 +8,11 @@ import { useAsync } from '../hooks/useAsync'
 import Badge from '../components/ui/Badge'
 import TransplantBadge from '../components/ui/TransplantBadge'
 import LoadingSpinner from '../components/ui/LoadingSpinner'
+import PatientFormModal from '../components/admin/PatientFormModal'
+import { Button } from '../components/ui/Form'
+import { usePermissions } from '../hooks/usePermissions'
 import { TRANSPLANT_PROGRAMS, GRAFT_LABELS, DONOR_LABELS } from '../config/transplantPrograms'
+import { childPughBadge } from '../utils/childPugh'
 import type { WLTPatient } from '../types'
 
 // ── Filter definition ─────────────────────────────────────────────────────────
@@ -93,7 +97,7 @@ function Row({ p, onSelect }: { p: WLTPatient; onSelect: (p: WLTPatient) => void
       {/* Child-Pugh */}
       <td style={TD}>
         {p.child_pugh_category
-          ? <Badge label={`CP-${p.child_pugh_category}`} variant={cpBadge(p.child_pugh_category)} size="sm" />
+          ? <Badge label={`CP-${childPughBadge(p.child_pugh_category).text}`} variant={cpBadge(p.child_pugh_category)} size="sm" />
           : '—'}
       </td>
 
@@ -137,6 +141,8 @@ export default function PatientList() {
   const navigate        = useNavigate()
   const debounceRef     = useRef<ReturnType<typeof setTimeout>>()
   const { t } = useTranslation()
+  const { can } = usePermissions()
+  const [registering, setRegistering] = useState(false)
 
   const FILTER_TABS = makeFilterTabs(t)
 
@@ -199,7 +205,10 @@ export default function PatientList() {
             {data ? ` · ${data.count} ${t('patients.records')}` : ''}
           </div>
         </div>
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          {can('patients.create') && (
+            <Button variant="primary" onClick={() => setRegistering(true)}>+ Register patient</Button>
+          )}
           {Object.values(TRANSPLANT_PROGRAMS)
             .filter(p => ['WHOLE_LIVER', 'SPLIT_LIVER'].includes(p.key))
             .map(p => (
@@ -311,6 +320,8 @@ export default function PatientList() {
           </button>
         </div>
       )}
+      <PatientFormModal open={registering} onClose={() => setRegistering(false)}
+        onSaved={p => { setSelected(p); navigate(`/patients/${p.id}`) }} />
     </div>
   )
 }

@@ -22,7 +22,14 @@
     "reports": "Reports",
     "settings": "Settings",
     "auditLogs": "Audit Logs",
-    "admin": "Administration"
+    "admin": "Administration",
+    "adminDashboard": "Admin Dashboard",
+    "userManagement": "Doctors & Staff",
+    "patientManagement": "Patient Administration",
+    "patientManagementGroup": "Patient Management",
+    "researchWorkspace": "Research Workspace",
+    "activityLog": "Activity Log",
+    "administration": "Administration"
   },
   "common": {
     "loading": "Loading…",
@@ -85,7 +92,12 @@
     "surgeon": "Transplant Surgeon",
     "hepatologist": "Hepatologist",
     "resident": "Resident",
-    "researcher": "Researcher"
+    "researcher": "Researcher",
+    "super_admin": "Super Administrator",
+    "admin": "Administrator",
+    "doctor": "Doctor",
+    "nurse": "Nurse",
+    "receptionist": "Receptionist"
   },
   "dashboard": {
     "title": "Dashboard",
@@ -181,6 +193,10 @@
     "tabMedication": "Medication",
     "tabImaging": "Imaging",
     "tabAi": "AI Insights",
+    "tabMedicalHistory": "Medical History",
+    "tabRisk": "Risk Prediction",
+    "tabResearch": "Research",
+    "tabDocuments": "Documents",
     "loadingPatient": "Loading patient…",
     "managingPhysician": "Managing Physician",
     "demographics": "Demographics",
@@ -476,7 +492,7 @@
     "subtitle": "Liver Transplant Program Overview",
     "totalPatients": "Total Patients",
     "totalPatientsSub": "In transplant program",
-    "alivePatients": "Alive Patients",
+    "alivePatients": "Alive (recorded status)",
     "aliveFollowup": "active follow-up",
     "highRisk": "High Risk",
     "highRiskSub": "MELD ≥ 25 or Child-Pugh C",
@@ -488,8 +504,8 @@
     "avgAgeSub": "At time of transplant",
     "deceased": "Deceased",
     "deceasedSub": "Total in cohort",
-    "followupRate": "Follow-up Rate",
-    "followupRateSub": "Patients with active follow-up",
+    "followupRate": "Vital Status Recorded",
+    "followupRateSub": "Patients with a recorded alive/dead status",
     "transplantPrograms": "Transplant Programs",
     "livingDonorProc": "living donor procedures",
     "deceasedDonorProc": "deceased donor procedures",
@@ -497,7 +513,7 @@
     "transplantsByYearSub": "Annual procedure volume",
     "wltSltByYear": "WLT vs SLT breakdown by year",
     "survivalRate": "Survival Rate by Cohort",
-    "survivalRateSub": "% alive at follow-up per operation year",
+    "survivalRateSub": "% alive among patients with a recorded status, per operation year (not time-to-event)",
     "survivalPct": "Survival %",
     "patients": "Patients",
     "recentActivity": "Recent Activity",
@@ -519,6 +535,7 @@
     "navRiskDesc": "AI-powered outcome assessment",
     "navResearch": "Research Module",
     "navResearchDesc": "Cohort analysis & statistics",
-    "loadError": "Could not load hospital analytics. Is Django running?"
+    "loadError": "Could not load hospital analytics. Is Django running?",
+    "aliveOfRecorded": "of {{n}} patients with a recorded status"
   }
 }

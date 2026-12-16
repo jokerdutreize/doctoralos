@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next'
 import Card from '../../components/ui/Card'
 import TransplantBadge from '../../components/ui/TransplantBadge'
 import { getProgram, GRAFT_LABELS, DONOR_LABELS } from '../../config/transplantPrograms'
+import { childPughBadge } from '../../utils/childPugh'
 import type { WLTTimepoint } from '../../types'
 
 const LABEL: React.CSSProperties = {
@@ -134,7 +135,7 @@ export default function Overview() {
             {wlt.graft_type  && wlt.graft_type  !== 'UNKNOWN'  && <span>{t('profile.graftType')}: <strong>{GRAFT_LABELS[wlt.graft_type]  ?? wlt.graft_type}</strong></span>}
             {wlt.donor_type  && wlt.donor_type  !== 'UNKNOWN'  && <span>{t('profile.donor')}: <strong>{DONOR_LABELS[wlt.donor_type]  ?? wlt.donor_type}</strong></span>}
             {wlt.meld_score  != null && <span>MELD: <strong>{wlt.meld_score.toFixed(1)}</strong></span>}
-            {wlt.child_pugh_category && <span>CP-{wlt.child_pugh_category}</span>}
+            {wlt.child_pugh_category && <span>CP-{childPughBadge(wlt.child_pugh_category).text}</span>}
             {daysPostTx != null && <span>{t('profile.dayPostTx', { n: daysPostTx })}</span>}
           </div>
         </div>
@@ -146,10 +147,10 @@ export default function Overview() {
       </div>
 
       {/* ── Top grid: clinical cards left, 3D twin right ──────────────────────── */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 300px', gap: 16, alignItems: 'start' }}>
+      <div className="dtl-stack-sm" style={{ display: 'grid', gridTemplateColumns: '1fr 300px', gap: 16, alignItems: 'start' }}>
 
         <div style={{ display: 'grid', gap: 16 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
+          <div className="dtl-stack-sm" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
 
             {/* Demographics */}
             <Card title={t('profile.demographics')}>
@@ -172,10 +173,10 @@ export default function Overview() {
           {/* Pre-operative */}
           <Card>
             <SectionHeader phase="preop" />
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 14 }}>
+            <div className="dtl-half-sm" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 14 }}>
               <InfoRow label={t('profile.meldScore')}       value={wlt.meld_score != null ? wlt.meld_score.toFixed(1) : null} />
               <InfoRow label={t('profile.childPughScore')}  value={wlt.child_pugh_score} />
-              <InfoRow label={t('profile.childPughClass')}  value={wlt.child_pugh_category || null} />
+              <InfoRow label={t('profile.childPughClass')}  value={wlt.child_pugh_category ? childPughBadge(wlt.child_pugh_category).text : null} />
               <InfoRow label={t('profile.primaryEtiology')} value={etiology} />
               <InfoRow label={t('profile.pathologicalDx')}  value={pathDx} />
               <InfoRow label={t('profile.coexistingTumors')} value={coexisting} />
@@ -202,7 +203,7 @@ export default function Overview() {
       {txDate && (
         <Card>
           <SectionHeader phase="surgery" />
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 14 }}>
+          <div className="dtl-half-sm" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 14 }}>
             <InfoRow label={t('profile.surgeryDate')}     value={fmt.date(txDate)} />
             <InfoRow label={t('profile.operativeTime')}   value={wlt.operative_time != null ? `${wlt.operative_time} min` : null} />
             <InfoRow label={t('profile.anhepaticPhase')}  value={wlt.anhepatic_phase_time != null ? `${wlt.anhepatic_phase_time} min` : null} />
@@ -217,7 +218,7 @@ export default function Overview() {
       {(wlt.intubation_time != null || wlt.icu_days != null || wlt.postop_hospital_days != null) && (
         <Card>
           <SectionHeader phase="week1" />
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 14 }}>
+          <div className="dtl-half-sm" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 14 }}>
             <InfoRow label={t('profile.intubationTime')} value={wlt.intubation_time != null ? `${Math.round(wlt.intubation_time)} h` : null} />
             <InfoRow label={t('profile.icuDays')}        value={wlt.icu_days != null ? `${Math.round(wlt.icu_days)} days` : null} />
             <InfoRow label={t('profile.hospitalStay')}   value={wlt.postop_hospital_days != null ? `${Math.round(wlt.postop_hospital_days)} days` : null} />
@@ -229,7 +230,7 @@ export default function Overview() {
       {isSplit && (
         <Card>
           <ProgramSectionHeader program={program} />
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 20 }}>
+          <div className="dtl-stack-sm" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 20 }}>
 
             {/* Left: regeneration */}
             <div>
@@ -259,7 +260,7 @@ export default function Overview() {
       {isWhole && (wlt.graft_weight != null || wlt.cold_ischemia_time != null || wlt.transplant_center) && (
         <Card>
           <ProgramSectionHeader program={program} />
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 14 }}>
+          <div className="dtl-half-sm" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 14 }}>
             <InfoRow label={t('profile.graftWeight')}      value={wlt.graft_weight != null ? `${wlt.graft_weight} g` : null} />
             <InfoRow label={t('profile.recipientWeight')}  value={wlt.recipient_weight != null ? `${wlt.recipient_weight} kg` : null} />
             <InfoRow label={t('profile.donorType')}        value={(DONOR_LABELS[wlt.donor_type] ?? wlt.donor_type) || null} />

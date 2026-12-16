@@ -4,9 +4,14 @@ import { useTranslation } from 'react-i18next'
 import { usePatient } from '../../contexts/PatientContext'
 import { patientsApi } from '../../api/patients'
 import { generateClinicalSummary } from '../../utils/wltAdapters'
+import { SIMULATED_DATA_ENABLED } from '../../config/simulatedData'
+import { SimulatedBanner } from '../../components/ui/SimulatedData'
 import { theme } from '../../styles/theme'
 import Card from '../../components/ui/Card'
 import LoadingSpinner from '../../components/ui/LoadingSpinner'
+import InsightsPanel from '../../components/risk/InsightsPanel'
+import { getRiskInsights, type RiskOverview } from '../../api/predictions'
+import { useFetch } from '../../hooks/useFetch'
 import type { ClinicalSummary, FindingStatus, SummaryStatus } from '../../types'
 
 const STATUS_COLORS: Record<SummaryStatus, { color: string; bg: string }> = {
@@ -59,8 +64,8 @@ export default function AI() {
     patientsApi.clinicalSummary(id)
       .then(data => { setSummary(data); setFallback(false) })
       .catch(() => {
-        // Fall back to locally generated summary from WLT data
-        if (selected) {
+        // Generated summary only in demo builds, labelled via isFallback.
+        if (selected && SIMULATED_DATA_ENABLED) {
           setSummary(generateClinicalSummary(selected, t))
           setFallback(true)
         }
@@ -115,14 +120,7 @@ export default function AI() {
   return (
     <div style={{ padding: '20px 28px', display: 'grid', gap: 16 }}>
 
-      {isFallback && (
-        <div style={{
-          padding: '10px 16px', borderRadius: theme.r.md, fontSize: 12,
-          background: '#FFF8E1', color: '#E65100', border: '1px solid #FFE082',
-        }}>
-          {t('clinicalSummary.disclaimer')}
-        </div>
-      )}
+      {isFallback && <SimulatedBanner />}
 
       {/* Overall status */}
       <div style={{
@@ -149,7 +147,7 @@ export default function AI() {
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
+      <div className="dtl-stack-sm" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
 
         {/* Clinical findings */}
         <Card title={t('clinicalSummary.findings')}>
@@ -252,6 +250,22 @@ export default function AI() {
           ))}
         </div>
       </Card>
+
+      {/* Grounded insights: lab changes, model factors, data gaps, review areas */}
+      {id && <GroundedInsights patientId={id} />}
     </div>
+  )
+}
+
+/** Rule-based insights from recorded data + the exploratory mortality model (read-only, no prediction is stored). */
+function GroundedInsights({ patientId }: { patientId: string }) {
+  const { data, error } = useFetch<RiskOverview['insights']>(patientId, () => getRiskInsights(patientId).then(r => r.insights))
+  return (
+    <Card title="Data-grounded clinical insights"
+      subtitle="Lab changes, model-identified factors, missing or outdated information and areas for review">
+      {error ? <div style={{ fontSize: 13, color: theme.color.danger }}>{error}</div>
+        : !data ? <LoadingSpinner size={28} />
+        : <InsightsPanel insights={data} />}
+    </Card>
   )
 }

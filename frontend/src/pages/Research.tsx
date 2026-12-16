@@ -1,277 +1,396 @@
-import { useCallback } from 'react'
+import type { ReactNode } from 'react'
 import {
-  ResponsiveContainer, LineChart, Line, AreaChart, Area,
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
+  ResponsiveContainer, ComposedChart, Area, Line, LineChart, BarChart, Bar, ScatterChart, Scatter,
+  XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine,
 } from 'recharts'
-import { useTranslation } from 'react-i18next'
 import { theme } from '../styles/theme'
 import Card from '../components/ui/Card'
 import LoadingSpinner from '../components/ui/LoadingSpinner'
-import { useAsync } from '../hooks/useAsync'
+import { Button } from '../components/ui/Form'
+import { useFetch } from '../hooks/useFetch'
+import ModelLimitations from '../components/risk/ModelLimitations'
+import {
+  getResearchWorkspace, type Bucket, type ResearchWorkspace, type SurvivalAvailable, type ShapFeature,
+  type Unavailable,
+} from '../api/research'
 
-import { apiFetch } from '../api/client'
+/*
+ * Hospital-wide Research Workspace — cohort statistics, survival analysis,
+ * model explainability and evaluation. Every number comes from
+ * /api/analytics/research/; when an analysis cannot be supported by the
+ * recorded data the page says so. There are no fallback values.
+ */
 
-async function fetchStats() {
-  return apiFetch('/analytics/hospital/')
-}
-
-// Offline fallback — representative WLT cohort statistics
-const FALLBACK_STATS = {
-  kpis: { total_patients: 20, survival_rate: 0.75, avg_meld: 22.4, high_risk: 8 },
-  temporal: {
-    survival_by_year: [
-      { year: 1, rate: 0.85 }, { year: 3, rate: 0.70 }, { year: 5, rate: 0.62 },
-    ],
-    ops_by_year: [
-      { year: 2017, count: 1 }, { year: 2018, count: 2 }, { year: 2019, count: 3 },
-      { year: 2020, count: 4 }, { year: 2021, count: 5 }, { year: 2022, count: 3 }, { year: 2023, count: 2 },
-    ],
-  },
-  distributions: {
-    meld_groups: [
-      { label: '< 15', count: 3 }, { label: '15–20', count: 5 },
-      { label: '20–25', count: 6 }, { label: '25–30', count: 4 }, { label: '> 30', count: 2 },
-    ],
-  },
-}
-
-// Simulated Kaplan-Meier data derived from cohort characteristics
-function buildKaplanMeier(survivalByYear: Array<{ year: number; rate: number }>) {
-  const months = [0,3,6,9,12,18,24,30,36,48,60]
-  if (!survivalByYear.length) return months.map(m => ({ month: m, overall: 1 - m * 0.005, low_risk: 1 - m * 0.002, high_risk: 1 - m * 0.012 }))
-
-  const yr1 = survivalByYear.find(s => s.year >= 1)?.rate ?? 0.85
-  const yr3 = survivalByYear.find(s => s.year >= 3)?.rate ?? yr1 * 0.9
-  const yr5 = survivalByYear.find(s => s.year >= 5)?.rate ?? yr3 * 0.88
-
-  return months.map(m => {
-    const t = m / 60
-    const overall   = yr1 + (1 - yr1) * Math.exp(-m / 4) * (1 - t * 0.3)
-    const low_risk  = Math.min(1, overall * 1.12)
-    const high_risk = Math.max(0.05, overall * 0.78)
-    return {
-      month:     m,
-      overall:   parseFloat(Math.min(1, overall).toFixed(3)),
-      low_risk:  parseFloat(Math.min(1, low_risk).toFixed(3)),
-      high_risk: parseFloat(Math.max(0, high_risk).toFixed(3)),
-    }
-  })
-}
-
-// Feature importance (SHAP-inspired, fixed weights scaled to cohort)
-const SHAP_FEATURES = [
-  { feature: 'MELD Score',            contribution: 0.38 },
-  { feature: 'Child-Pugh Class C',    contribution: 0.29 },
-  { feature: 'Cold Ischemia Time',    contribution: 0.22 },
-  { feature: 'Intraop. Bleeding',     contribution: 0.17 },
-  { feature: 'ICU Duration',          contribution: 0.15 },
-  { feature: 'BMI > 30',             contribution: 0.11 },
-  { feature: 'Age > 65',             contribution: 0.09 },
-  { feature: 'Warm Ischemia Time',    contribution: 0.07 },
-]
-
-// ROC curve approximation for rejection prediction model
-const ROC_CURVE = [
-  { fpr: 0.00, tpr: 0.00 },
-  { fpr: 0.05, tpr: 0.42 },
-  { fpr: 0.10, tpr: 0.62 },
-  { fpr: 0.15, tpr: 0.74 },
-  { fpr: 0.20, tpr: 0.82 },
-  { fpr: 0.30, tpr: 0.88 },
-  { fpr: 0.40, tpr: 0.91 },
-  { fpr: 0.50, tpr: 0.94 },
-  { fpr: 0.65, tpr: 0.96 },
-  { fpr: 0.80, tpr: 0.98 },
-  { fpr: 1.00, tpr: 1.00 },
-]
-const RANDOM_LINE = [{ fpr: 0, tpr: 0 }, { fpr: 1, tpr: 1 }]
-
-function StatChip({ label, value, sub }: { label: string; value: string | number; sub?: string }) {
-  return (
-    <div style={{
-      background: theme.color.bg, border: `1px solid ${theme.color.border}`,
-      borderRadius: theme.r.md, padding: '12px 16px', textAlign: 'center',
-    }}>
-      <div style={{ fontSize: 11, color: theme.color.muted, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 4 }}>{label}</div>
-      <div style={{ fontSize: 22, fontWeight: 800, color: theme.color.primary }}>{value}</div>
-      {sub && <div style={{ fontSize: 11, color: theme.color.text2, marginTop: 2 }}>{sub}</div>}
-    </div>
-  )
-}
+const AXIS = { fontSize: 11, fill: 'var(--c-text-muted)' }
+const TIP = { background: 'var(--c-surface)', border: '1px solid var(--c-border)', borderRadius: 8, fontSize: 12 }
+const SERIES = theme.color.primary
 
 export default function Research() {
-  const { state } = useAsync(useCallback(fetchStats, []))
-  const { t } = useTranslation()
-
-  const isOffline = state.status === 'error'
-  const stats = state.status === 'success' ? state.data : (isOffline ? FALLBACK_STATS : null)
-  const kpis     = stats?.kpis
-  const temporal = stats?.temporal
-
-  const kmData   = buildKaplanMeier(temporal?.survival_by_year ?? [])
-  const opsData  = (temporal?.ops_by_year ?? []).map((d: { year: number; count: number }) => ({ year: String(d.year), transplants: d.count }))
-  const meldDist = stats?.distributions?.meld_groups ?? []
+  const { data, error, loading, reload } = useFetch<ResearchWorkspace>('research', getResearchWorkspace)
 
   return (
-    <div style={{ padding: '24px 28px' }}>
-      <div style={{ marginBottom: 22 }}>
-        <h1 style={{ fontSize: 22, fontWeight: 700, color: theme.color.text, margin: 0 }}>{t('research.title')}</h1>
-        <div style={{ fontSize: 13, color: theme.color.text2, marginTop: 3 }}>
-          {t('research.subtitle')}
+    <div className="dtl-page" style={{ display: 'grid', gap: 16 }}>
+      <div>
+        <h1 style={{ fontSize: 22, fontWeight: 700, color: theme.color.text, margin: 0 }}>Research Workspace</h1>
+        <div style={{ fontSize: 13, color: theme.color.text2, marginTop: 4 }}>
+          Cohort-level analyses computed from recorded data. Patient-level research is in each patient profile.
+          {data && <> · Cohort: <strong style={{ color: theme.color.text }}>{data.scope}</strong> ({data.cohort.n})</>}
         </div>
       </div>
 
-      {state.status === 'loading' && <LoadingSpinner size={36} label="Loading cohort data…" fullPage />}
-
-      {isOffline && (
-        <div style={{
-          padding: '8px 14px', marginBottom: 16,
-          background: theme.color.warningBg, border: `1px solid ${theme.color.warning}33`,
-          borderRadius: theme.r.md, fontSize: 12,
-          color: theme.color.warning, display: 'flex', alignItems: 'center', gap: 8,
-        }}>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
-          </svg>
-          {t('research.offlineBanner')}
-        </div>
-      )}
-
-      {(state.status === 'success' || isOffline) && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-          {/* KPI row */}
-          {kpis && (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12 }}>
-              <StatChip label={t('research.cohortSize')}    value={kpis.total_patients}                           sub={t('research.totalTransplants')} />
-              <StatChip label={t('research.oneYearSurvival')} value={`${(kpis.survival_rate * 100).toFixed(1)}%`} sub={t('research.graftSurvival')} />
-              <StatChip label={t('research.avgMeld')}        value={kpis.avg_meld?.toFixed(1) ?? '—'}            sub={t('research.preOperative')} />
-              <StatChip label={t('research.highRisk')}       value={kpis.high_risk}                               sub={t('research.meldHighRisk')} />
+      {loading ? <LoadingSpinner label="Computing cohort analyses…" />
+        : error || !data ? (
+          <Card title="Research data unavailable">
+            <div style={{ fontSize: 13, color: theme.color.danger, marginBottom: 6 }}>{error}</div>
+            <div style={{ fontSize: 12.5, color: theme.color.text2, marginBottom: 12 }}>
+              No figures are shown because none could be loaded. Nothing on this page is estimated or filled in.
             </div>
-          )}
-
-          {/* Kaplan-Meier */}
-          <div style={{ background: theme.color.surface, border: `1px solid ${theme.color.border}`, borderRadius: theme.r.lg, padding: '20px' }}>
-            <div style={{ marginBottom: 16 }}>
-              <div style={{ fontSize: 14, fontWeight: 700, color: theme.color.text }}>{t('research.kaplanTitle')}</div>
-              <div style={{ fontSize: 12, color: theme.color.muted, marginTop: 2 }}>
-                {t('research.kaplanSubtitle')}
-              </div>
-            </div>
-            <ResponsiveContainer width="100%" height={280}>
-              <AreaChart data={kmData} margin={{ top: 5, right: 20, left: 0, bottom: 5 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke={theme.color.chartGrid} />
-                <XAxis dataKey="month" tick={{ fontSize: 11, fill: theme.color.muted as string }}
-                  label={{ value: 'Months post-transplant', position: 'insideBottom', offset: -2, style: { fontSize: 10, fill: theme.color.muted as string } }} />
-                <YAxis domain={[0, 1]} tickFormatter={v => `${(v * 100).toFixed(0)}%`}
-                  tick={{ fontSize: 11, fill: theme.color.muted as string }} />
-                <Tooltip formatter={(v: number) => `${(v * 100).toFixed(1)}%`}
-                  contentStyle={{ background: theme.color.surface as string, border: `1px solid ${theme.color.border}`, borderRadius: 8, fontSize: 12 }} />
-                <Legend wrapperStyle={{ fontSize: 11 }} />
-                <Area type="monotone" dataKey="high_risk" name="High Risk (MELD ≥ 25)" stroke={theme.color.danger}  fill={theme.color.dangerBg  as string} strokeWidth={2} />
-                <Area type="monotone" dataKey="overall"   name="Overall Cohort"         stroke={theme.color.primary} fill={theme.color.primaryBg as string} strokeWidth={2.5} />
-                <Area type="monotone" dataKey="low_risk"  name="Low Risk (MELD < 15)"   stroke={theme.color.success} fill={theme.color.successBg as string} strokeWidth={2} />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 18 }}>
-            {/* Transplants by year */}
-            {opsData.length > 0 && (
-              <div style={{ background: theme.color.surface, border: `1px solid ${theme.color.border}`, borderRadius: theme.r.lg, padding: '20px' }}>
-                <div style={{ fontSize: 14, fontWeight: 700, color: theme.color.text, marginBottom: 4 }}>{t('research.transplantsByYear')}</div>
-                <div style={{ fontSize: 12, color: theme.color.muted, marginBottom: 14 }}>{t('research.transplantsByYearSub')}</div>
-                <ResponsiveContainer width="100%" height={200}>
-                  <BarChart data={opsData}>
-                    <CartesianGrid strokeDasharray="3 3" stroke={theme.color.chartGrid} />
-                    <XAxis dataKey="year" tick={{ fontSize: 10, fill: theme.color.muted as string }} />
-                    <YAxis tick={{ fontSize: 10, fill: theme.color.muted as string }} />
-                    <Tooltip contentStyle={{ background: theme.color.surface as string, border: `1px solid ${theme.color.border}`, borderRadius: 8, fontSize: 12 }} />
-                    <Bar dataKey="transplants" name="Transplants" fill={theme.color.primary} radius={[3,3,0,0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            )}
-
-            {/* MELD distribution */}
-            {meldDist.length > 0 && (
-              <div style={{ background: theme.color.surface, border: `1px solid ${theme.color.border}`, borderRadius: theme.r.lg, padding: '20px' }}>
-                <div style={{ fontSize: 14, fontWeight: 700, color: theme.color.text, marginBottom: 4 }}>{t('research.meldDistribution')}</div>
-                <div style={{ fontSize: 12, color: theme.color.muted, marginBottom: 14 }}>{t('research.meldDistributionSub')}</div>
-                <ResponsiveContainer width="100%" height={200}>
-                  <BarChart data={meldDist}>
-                    <CartesianGrid strokeDasharray="3 3" stroke={theme.color.chartGrid} />
-                    <XAxis dataKey="label" tick={{ fontSize: 10, fill: theme.color.muted as string }} />
-                    <YAxis tick={{ fontSize: 10, fill: theme.color.muted as string }} />
-                    <Tooltip contentStyle={{ background: theme.color.surface as string, border: `1px solid ${theme.color.border}`, borderRadius: 8, fontSize: 12 }} />
-                    <Bar dataKey="count" name="Patients" radius={[3,3,0,0]}>
-                      {meldDist.map((_: unknown, i: number) => (
-                        <rect key={i} fill={i < 2 ? theme.color.success : i < 4 ? theme.color.warning : theme.color.danger} />
-                      ))}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            )}
-
-            {/* SHAP feature importance */}
-            <div style={{ background: theme.color.surface, border: `1px solid ${theme.color.border}`, borderRadius: theme.r.lg, padding: '20px' }}>
-              <div style={{ fontSize: 14, fontWeight: 700, color: theme.color.text, marginBottom: 4 }}>{t('research.shapTitle')}</div>
-              <div style={{ fontSize: 12, color: theme.color.muted, marginBottom: 14 }}>{t('research.shapSubtitle')}</div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {SHAP_FEATURES.map(f => (
-                  <div key={f.feature}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3 }}>
-                      <span style={{ fontSize: 11.5, color: theme.color.text2 }}>{f.feature}</span>
-                      <span style={{ fontSize: 11, fontWeight: 700, color: theme.color.primary }}>{f.contribution.toFixed(2)}</span>
-                    </div>
-                    <div style={{ height: 5, background: theme.color.border, borderRadius: 3, overflow: 'hidden' }}>
-                      <div style={{
-                        height: '100%', borderRadius: 3,
-                        width: `${(f.contribution / 0.38) * 100}%`,
-                        background: `linear-gradient(90deg, ${theme.color.primary}, ${theme.color.accent})`,
-                      }} />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* ROC Curve */}
-            <div style={{ background: theme.color.surface, border: `1px solid ${theme.color.border}`, borderRadius: theme.r.lg, padding: '20px' }}>
-              <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 14 }}>
-                <div>
-                  <div style={{ fontSize: 14, fontWeight: 700, color: theme.color.text }}>{t('research.rocTitle')}</div>
-                  <div style={{ fontSize: 12, color: theme.color.muted, marginTop: 2 }}>{t('research.rocSubtitle')}</div>
-                </div>
-                <div style={{
-                  padding: '4px 12px', borderRadius: theme.r.xl,
-                  background: theme.color.successBg, color: theme.color.success,
-                  fontSize: 11, fontWeight: 700,
-                }}>
-                  AUC = 0.91
-                </div>
-              </div>
-              <ResponsiveContainer width="100%" height={200}>
-                <LineChart margin={{ top: 5, right: 10, left: 0, bottom: 5 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke={theme.color.chartGrid} />
-                  <XAxis dataKey="fpr" type="number" domain={[0,1]} tickFormatter={v => v.toFixed(1)}
-                    tick={{ fontSize: 10, fill: theme.color.muted as string }}
-                    label={{ value: 'FPR', position: 'insideBottomRight', offset: 0, style: { fontSize: 10, fill: theme.color.muted as string } }} />
-                  <YAxis domain={[0,1]} tickFormatter={v => v.toFixed(1)}
-                    tick={{ fontSize: 10, fill: theme.color.muted as string }}
-                    label={{ value: 'TPR', angle: -90, position: 'insideLeft', style: { fontSize: 10, fill: theme.color.muted as string } }} />
-                  <Tooltip formatter={(v: number) => v.toFixed(3)}
-                    contentStyle={{ background: theme.color.surface as string, border: `1px solid ${theme.color.border}`, borderRadius: 8, fontSize: 12 }} />
-                  <Line data={RANDOM_LINE} dataKey="tpr" name="Random" stroke={theme.color.muted as string}
-                    strokeDasharray="4 4" strokeWidth={1} dot={false} />
-                  <Line data={ROC_CURVE} dataKey="tpr" name="Rejection Model" stroke={theme.color.primary}
-                    strokeWidth={2.5} dot={false} />
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
-        </div>
-      )}
+            <Button onClick={reload}>Try again</Button>
+          </Card>
+        ) : data.cohort.n === 0 ? (
+          <Card title="No patients in this cohort">
+            <div style={{ fontSize: 13, color: theme.color.text2 }}>There are no active patients you are authorised to access.</div>
+          </Card>
+        ) : <Workspace d={data} />}
     </div>
   )
 }
+
+function Workspace({ d }: { d: ResearchWorkspace }) {
+  const c = d.cohort
+  const vital = Object.fromEntries(c.outcomes.vital_status.map(b => [b.label, b.count]))
+  const s = d.survival
+  return (
+    <>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 170px), 1fr))', gap: 12 }}>
+        <Kpi label="Patients in cohort" value={c.n} />
+        <Kpi label="Deaths recorded" value={vital['Died'] ?? 0} />
+        <Kpi label="Vital status not recorded" value={vital['Not recorded'] ?? 0} tone={vital['Not recorded'] ? 'warn' : undefined} />
+        <Kpi label="Evaluable for survival" value={s.n_evaluable} tone={s.n_evaluable ? undefined : 'warn'}
+          hint={s.n_evaluable ? undefined : 'needs dated outcomes'} />
+      </div>
+
+      {/* ── A. Cohort statistics ─────────────────────────────────────────── */}
+      <Section title="Cohort statistics">
+        <div style={grid(300)}>
+          <Card title="Transplant program"><Bars rows={c.distributions.program} /></Card>
+          <Card title="Sex"><Bars rows={c.distributions.sex} /></Card>
+          <Card title="Age at listing"><Bars rows={c.distributions.age} /></Card>
+          <Card title="MELD score"><Bars rows={c.distributions.meld} /></Card>
+          <Card title="Child-Pugh class"><Bars rows={c.distributions.child_pugh} /></Card>
+          <Card title="Graft type"><Bars rows={c.distributions.graft_type} /></Card>
+        </div>
+        <Card title="Transplants by operation year" subtitle="Patients per year of surgery">
+          <YearChart rows={c.distributions.operation_year} />
+        </Card>
+      </Section>
+
+      <Section title="Outcomes, completeness and follow-up">
+        <div style={grid(320)}>
+          <Card title="Outcome distribution" subtitle={c.outcomes.note}>
+            <SubLabel>Vital status</SubLabel>
+            <Bars rows={c.outcomes.vital_status} />
+            <SubLabel>Graft rejection</SubLabel>
+            <Bars rows={c.outcomes.rejection} />
+          </Card>
+          <Card title="Data completeness" subtitle="Share of cohort with a recorded value">
+            {c.completeness.map(r => <Meter key={r.key} label={r.label} pct={r.pct} detail={`${r.filled}/${r.total}`} />)}
+          </Card>
+          <Card title="Follow-up availability" subtitle={c.follow_up.note}>
+            {c.follow_up.phases.map(p => (
+              <Row key={p.key} k={p.label} v={`${p.patients} patients · ${p.dated} dated`} />
+            ))}
+            <Row k="Operation date recorded" v={`${c.follow_up.with_operation_date}`} />
+            <Row k="Date of death recorded" v={`${c.follow_up.with_date_of_death}`} />
+            <Row k="Last follow-up date recorded" v={`${c.follow_up.with_last_followup}`} />
+          </Card>
+        </div>
+      </Section>
+
+      {/* ── B. Survival ──────────────────────────────────────────────────── */}
+      <Section title="Survival analysis">
+        <Card title="Kaplan–Meier overall survival"
+          subtitle={`Outcome: ${s.outcome}. Time origin: ${s.time_origin}. ${s.censoring}`}>
+          {s.status === 'available' ? <SurvivalView s={s} /> : (
+            <Insufficient u={s} extra={
+              s.excluded.length > 0 && (
+                <div style={{ marginTop: 10 }}>
+                  <SubLabel>Why patients could not be included</SubLabel>
+                  {s.excluded.map(e => <Row key={e.reason} k={e.reason} v={`${e.count}`} />)}
+                </div>
+              )} />
+          )}
+        </Card>
+      </Section>
+
+      {/* ── C. Explainability ────────────────────────────────────────────── */}
+      <Section title="Model explainability">
+        {d.explainability.status === 'available' ? (() => {
+          const x = d.explainability
+          return (
+            <Card title="SHAP feature attribution — mortality model"
+              subtitle={`Model version ${x.model_version ?? '—'} · ${x.n_explained} patients explained` +
+                (x.n_excluded_missing_inputs ? ` · ${x.n_excluded_missing_inputs} excluded (missing inputs)` : '')}>
+              <SubLabel>Mean |SHAP| (log-odds) — overall importance</SubLabel>
+              <div style={{ height: 40 + x.features.length * 36 }}>
+                <ResponsiveContainer>
+                  <BarChart data={x.features} layout="vertical" margin={{ left: 10, right: 24 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--c-chart-grid)" horizontal={false} />
+                    <XAxis type="number" tick={AXIS} />
+                    <YAxis type="category" dataKey="label" tick={AXIS} width={130} />
+                    <Tooltip contentStyle={TIP} formatter={(v) => [Number(v).toFixed(3), 'Mean |SHAP|']} />
+                    <Bar dataKey="mean_abs_shap" fill={SERIES} radius={[0, 4, 4, 0]} barSize={18} isAnimationActive={false} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+              <div style={{ ...grid(280), marginTop: 12 }}>
+                {x.features.map(f => <ShapScatter key={f.key} f={f} />)}
+              </div>
+              <Note>{x.method}</Note>
+              <Note>{x.only_model_features} {x.caveat}</Note>
+            </Card>
+          )
+        })() : <Card title="SHAP feature attribution"><Insufficient u={d.explainability} /></Card>}
+      </Section>
+
+      {/* ── D. Evaluation ───────────────────────────────────────────────── */}
+      <Section title="Model evaluation">
+        <Card title="ROC curve — mortality model"
+          subtitle={'model_version' in d.evaluation && d.evaluation.model_version ? `Model version ${d.evaluation.model_version}` : undefined}>
+          {d.evaluation.status === 'available' ? (() => {
+            const e = d.evaluation
+            return (<>
+              <ModelLimitations intendedUse={e.intended_use} limitations={e.limitations} />
+              <div style={grid(300)}>
+                <div style={{ height: 300 }}>
+                  <ResponsiveContainer>
+                    <LineChart data={e.roc} margin={{ left: 0, right: 16, top: 8, bottom: 14 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="var(--c-chart-grid)" />
+                      <XAxis type="number" dataKey="fpr" domain={[0, 1]} tick={AXIS}
+                        label={{ value: '1 − specificity', position: 'insideBottom', offset: -8, fontSize: 11, fill: 'var(--c-text-muted)' }} />
+                      <YAxis type="number" domain={[0, 1]} tick={AXIS}
+                        label={{ value: 'Sensitivity', angle: -90, position: 'insideLeft', offset: 14, fontSize: 11, fill: 'var(--c-text-muted)' }} />
+                      <ReferenceLine segment={[{ x: 0, y: 0 }, { x: 1, y: 1 }]} stroke={theme.color.baseline} strokeDasharray="4 4" />
+                      <Tooltip contentStyle={TIP} labelFormatter={(v) => `FPR ${Number(v).toFixed(3)}`}
+                        formatter={(v) => [Number(v).toFixed(3), 'Sensitivity']} />
+                      <Line type="linear" dataKey="tpr" stroke={SERIES} strokeWidth={2} dot={false} isAnimationActive={false} />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+                <div>
+                  <div style={{ fontSize: 30, fontWeight: 700, color: theme.color.text, lineHeight: 1.1 }}>{e.auroc.toFixed(3)}</div>
+                  <div style={{ fontSize: 12.5, color: theme.color.text2, marginBottom: 10 }}>
+                    AUROC · 95% CI {e.auroc_ci[0].toFixed(3)}–{e.auroc_ci[1].toFixed(3)}
+                  </div>
+                  {e.warning && <Warn>{e.warning}</Warn>}
+                  <Row k="Patients evaluated" v={`${e.n}`} />
+                  <Row k="Deaths (events)" v={`${e.n_events} (${(100 * e.n_events / e.n).toFixed(1)}%)`} />
+                  <Row k="Non-events" v={`${e.n_non_events}`} />
+                  <Row k="Excluded (missing inputs)" v={`${e.excluded_missing_features}`} />
+                  <Row k="Predictors" v={e.features.join(', ')} />
+                  <Note>{e.method}</Note>
+                  <Note>Outcome: {e.outcome}. Cohort: {e.cohort}.</Note>
+                  <Note>{e.ci_method}{e.delong_ci && <> (DeLong 95% CI {e.delong_ci[0].toFixed(2)}–{e.delong_ci[1].toFixed(2)})</>}. {e.calibration}</Note>
+                </div>
+              </div>
+            </>)
+          })() : <Insufficient u={d.evaluation} />}
+        </Card>
+      </Section>
+
+      <Section title="Data needed for further analyses">
+        <Card>
+          {d.data_requirements.map(r => (
+            <div key={r.analysis} style={{ padding: '8px 0', borderBottom: `1px solid ${theme.color.border}` }}>
+              <div style={{ fontSize: 13, fontWeight: 600, color: theme.color.text }}>{r.analysis}</div>
+              <div style={{ fontSize: 12.5, color: theme.color.text2 }}>{r.needs}</div>
+            </div>
+          ))}
+        </Card>
+      </Section>
+    </>
+  )
+}
+
+// ── Survival ──────────────────────────────────────────────────────────────────
+
+function SurvivalView({ s }: { s: SurvivalAvailable }) {
+  const data = s.curve.map(p => ({ ...p, ci: [p.ci_low, p.ci_high] as [number, number] }))
+  return (
+    <div>
+      {s.warning && <Warn>{s.warning}</Warn>}
+      <div style={{ height: 300 }}>
+        <ResponsiveContainer>
+          <ComposedChart data={data} margin={{ left: 0, right: 16, top: 8, bottom: 14 }}>
+            <CartesianGrid strokeDasharray="3 3" stroke="var(--c-chart-grid)" />
+            <XAxis type="number" dataKey="month" tick={AXIS} domain={[0, 'dataMax']}
+              label={{ value: 'Months since transplant', position: 'insideBottom', offset: -8, fontSize: 11, fill: 'var(--c-text-muted)' }} />
+            <YAxis domain={[0, 1]} tick={AXIS} tickFormatter={v => `${Math.round(v * 100)}%`} />
+            <Tooltip contentStyle={TIP} labelFormatter={v => `Month ${v}`}
+              formatter={(v, name) => Array.isArray(v)
+                ? [`${(v[0] * 100).toFixed(1)}–${(v[1] * 100).toFixed(1)}%`, '95% CI']
+                : [`${(Number(v) * 100).toFixed(1)}%`, name === 'survival' ? 'Survival' : String(name)]} />
+            <Area type="stepAfter" dataKey="ci" stroke="none" fill={SERIES} fillOpacity={0.12} isAnimationActive={false} />
+            <Line type="stepAfter" dataKey="survival" stroke={SERIES} strokeWidth={2} dot={false} isAnimationActive={false} />
+          </ComposedChart>
+        </ResponsiveContainer>
+      </div>
+      <div style={{ overflowX: 'auto', marginTop: 8 }}>
+        <table style={{ borderCollapse: 'collapse', fontSize: 12, minWidth: 420, width: '100%' }}>
+          <thead><tr>{['Month', 'Survival', '95% CI', 'At risk'].map(h => (
+            <th key={h} style={{ textAlign: 'left', padding: '6px 8px', color: theme.color.muted, borderBottom: `1px solid ${theme.color.border}` }}>{h}</th>))}</tr></thead>
+          <tbody>{s.table.map(r => (
+            <tr key={r.month}>
+              <td style={td}>{r.month}</td><td style={td}>{(r.survival * 100).toFixed(1)}%</td>
+              <td style={td}>{(r.ci_low * 100).toFixed(1)}–{(r.ci_high * 100).toFixed(1)}%</td><td style={td}>{r.at_risk}</td>
+            </tr>))}</tbody>
+        </table>
+      </div>
+      <Note>
+        {s.n_evaluable} patients, {s.n_events} deaths. Median follow-up {s.median_followup_months} months (max {s.max_followup_months}).
+        Operations {s.observation_period.first_operation} to {s.observation_period.last_operation}. {s.ci_method}.
+      </Note>
+    </div>
+  )
+}
+
+// ── Pieces ────────────────────────────────────────────────────────────────────
+
+function ShapScatter({ f }: { f: ShapFeature }) {
+  return (
+    <div>
+      <SubLabel>{f.label}{f.unit ? ` (${f.unit})` : ''} — {f.direction}</SubLabel>
+      <div style={{ height: 200 }}>
+        <ResponsiveContainer>
+          <ScatterChart margin={{ left: 0, right: 12, top: 6, bottom: 4 }}>
+            <CartesianGrid strokeDasharray="3 3" stroke="var(--c-chart-grid)" />
+            <XAxis type="number" dataKey="value" name={f.label} tick={AXIS} domain={['dataMin', 'dataMax']} />
+            <YAxis type="number" dataKey="shap" name="SHAP" tick={AXIS} width={40} />
+            <ReferenceLine y={0} stroke={theme.color.baseline} />
+            <Tooltip contentStyle={TIP} formatter={(v, n) => [Number(v).toFixed(3), String(n)]} />
+            <Scatter data={f.points} fill={SERIES} fillOpacity={0.45} isAnimationActive={false} />
+          </ScatterChart>
+        </ResponsiveContainer>
+      </div>
+    </div>
+  )
+}
+
+function YearChart({ rows }: { rows: Bucket[] }) {
+  const dated = rows.filter(r => r.label !== 'Not recorded').sort((a, b) => a.label.localeCompare(b.label))
+  const missing = rows.find(r => r.label === 'Not recorded')
+  return (
+    <>
+      <div style={{ height: 220 }}>
+        <ResponsiveContainer>
+          <BarChart data={dated} margin={{ left: -10, right: 8, top: 8 }}>
+            <CartesianGrid strokeDasharray="3 3" stroke="var(--c-chart-grid)" vertical={false} />
+            <XAxis dataKey="label" tick={AXIS} />
+            <YAxis tick={AXIS} allowDecimals={false} />
+            <Tooltip contentStyle={TIP} formatter={(v) => [v, 'Patients']} cursor={{ fill: 'var(--c-chart-grid)' }} />
+            <Bar dataKey="count" fill={SERIES} radius={[4, 4, 0, 0]} maxBarSize={36} isAnimationActive={false} />
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
+      {missing && <Note>{missing.count} patients have no operation date and are not shown.</Note>}
+    </>
+  )
+}
+
+function Bars({ rows }: { rows: Bucket[] }) {
+  const max = Math.max(1, ...rows.map(r => r.count))
+  return (
+    <div style={{ display: 'grid', gap: 6 }}>
+      {rows.map(r => {
+        const missing = r.label === 'Not recorded'
+        return (
+          <div key={r.label} title={`${r.label}: ${r.count} (${r.pct}%)`}
+            style={{ display: 'grid', gridTemplateColumns: 'minmax(90px, 40%) 1fr auto', alignItems: 'center', gap: 8, fontSize: 12.5 }}>
+            <span style={{ color: missing ? theme.color.muted : theme.color.text2, fontStyle: missing ? 'italic' : 'normal',
+                           overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.label}</span>
+            <div style={{ height: 8, background: theme.color.bg, borderRadius: 4 }}>
+              <div style={{ width: `${(100 * r.count) / max}%`, height: '100%', borderRadius: 4,
+                            background: missing ? theme.color.baseline : SERIES }} />
+            </div>
+            <span style={{ color: theme.color.text, fontVariantNumeric: 'tabular-nums', minWidth: 74, textAlign: 'right' }}>
+              {r.count} <span style={{ color: theme.color.muted }}>({r.pct}%)</span>
+            </span>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+function Meter({ label, pct, detail }: { label: string; pct: number; detail: string }) {
+  const color = pct >= 80 ? theme.color.success : pct >= 50 ? theme.color.warning : theme.color.danger
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(110px, 45%) 1fr auto', alignItems: 'center', gap: 8, fontSize: 12, padding: '3px 0' }}>
+      <span style={{ color: theme.color.text2 }}>{label}</span>
+      <div style={{ height: 6, background: theme.color.bg, borderRadius: 3 }}>
+        <div style={{ width: `${pct}%`, height: '100%', background: color, borderRadius: 3 }} />
+      </div>
+      <span style={{ color: theme.color.text, fontVariantNumeric: 'tabular-nums', minWidth: 80, textAlign: 'right' }}>
+        {pct}% <span style={{ color: theme.color.muted }}>{detail}</span>
+      </span>
+    </div>
+  )
+}
+
+function Insufficient({ u, extra }: { u: Unavailable; extra?: ReactNode }) {
+  return (
+    <div>
+      <div style={{ display: 'inline-block', fontSize: 11.5, fontWeight: 700, padding: '2px 10px', borderRadius: 999,
+                    background: 'var(--c-warning-bg)', color: theme.color.warning, marginBottom: 8 }}>
+        ⚠ {u.status === 'insufficient_data' ? 'Insufficient data' : 'Not available'}
+      </div>
+      <div style={{ fontSize: 13, color: theme.color.text2, lineHeight: 1.55 }}>{u.reason}</div>
+      {u.requires && u.requires.length > 0 && (
+        <div style={{ marginTop: 10 }}>
+          <SubLabel>Data required</SubLabel>
+          <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12.5, color: theme.color.text2, lineHeight: 1.6 }}>
+            {u.requires.map(r => <li key={r}>{r}</li>)}
+          </ul>
+        </div>
+      )}
+      {extra}
+    </div>
+  )
+}
+
+function Kpi({ label, value, hint, tone }: { label: string; value: number; hint?: string; tone?: 'warn' }) {
+  return (
+    <div style={{ background: theme.color.surface, border: `1px solid ${theme.color.border}`, borderRadius: theme.r.lg,
+                  padding: '14px 16px', boxShadow: theme.shadow.sm }}>
+      <div style={{ fontSize: 12, color: theme.color.muted }}>{label}</div>
+      <div style={{ fontSize: 24, fontWeight: 700, color: tone === 'warn' ? theme.color.warning : theme.color.text }}>{value}</div>
+      {hint && <div style={{ fontSize: 11, color: theme.color.muted }}>{hint}</div>}
+    </div>
+  )
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section style={{ display: 'grid', gap: 12 }}>
+      <h2 style={{ fontSize: 12, fontWeight: 700, color: theme.color.muted, textTransform: 'uppercase', letterSpacing: '0.07em', margin: '8px 0 0' }}>{title}</h2>
+      {children}
+    </section>
+  )
+}
+
+const td = { padding: '6px 8px', borderBottom: `1px solid ${theme.color.border}`, color: theme.color.text, fontVariantNumeric: 'tabular-nums' as const }
+const grid = (min: number) => ({ display: 'grid', gridTemplateColumns: `repeat(auto-fit, minmax(min(100%, ${min}px), 1fr))`, gap: 12, alignItems: 'start' })
+const SubLabel = ({ children }: { children: ReactNode }) => (
+  <div style={{ fontSize: 10.5, fontWeight: 700, color: theme.color.muted, textTransform: 'uppercase', letterSpacing: '0.06em', margin: '6px 0' }}>{children}</div>
+)
+const Row = ({ k, v }: { k: string; v: string }) => (
+  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, padding: '5px 0', fontSize: 12.5, borderBottom: `1px solid ${theme.color.border}` }}>
+    <span style={{ color: theme.color.text2 }}>{k}</span><span style={{ color: theme.color.text, textAlign: 'right' }}>{v}</span>
+  </div>
+)
+const Note = ({ children }: { children: ReactNode }) => (
+  <div style={{ fontSize: 11.5, color: theme.color.muted, marginTop: 8, lineHeight: 1.5 }}>{children}</div>
+)
+const Warn = ({ children }: { children: ReactNode }) => (
+  <div style={{ fontSize: 12, color: theme.color.warning, background: 'var(--c-warning-bg)', borderRadius: theme.r.sm, padding: '6px 10px', marginBottom: 8 }}>⚠ {children}</div>
+)

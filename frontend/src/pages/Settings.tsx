@@ -3,6 +3,7 @@ import { theme } from '../styles/theme'
 import { useAuth } from '../contexts/AuthContext'
 import { useTheme } from '../contexts/ThemeContext'
 import { authApi } from '../api/auth'
+import { ROLE_LABELS } from '../components/ui/Form'
 
 // ── Section card ───────────────────────────────────────────────────────────────
 function Section({ title, subtitle, children }: { title: string; subtitle?: string; children: React.ReactNode }) {
@@ -97,7 +98,7 @@ function ProfileSection() {
         <Field label="First Name" value={form.first_name} onChange={v => setForm(f => ({ ...f, first_name: v }))} />
         <Field label="Last Name"  value={form.last_name}  onChange={v => setForm(f => ({ ...f, last_name: v }))} />
         <Field label="Email" value={doctor.email} disabled />
-        <Field label="Role" value={doctor.role.charAt(0).toUpperCase() + doctor.role.slice(1)} disabled />
+        <Field label="Role" value={(ROLE_LABELS[doctor.role] ?? doctor.role)} disabled />
         <Field label="Hospital"   value={form.hospital}   onChange={v => setForm(f => ({ ...f, hospital: v }))} />
         <Field label="Department" value={form.department} onChange={v => setForm(f => ({ ...f, department: v }))} />
         <div style={{ gridColumn: '1 / -1' }}>
@@ -283,7 +284,7 @@ function AccountInfoSection() {
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
         {[
           ['Account ID', String(doctor.id)],
-          ['Role',       doctor.role.charAt(0).toUpperCase() + doctor.role.slice(1)],
+          ['Role',       (ROLE_LABELS[doctor.role] ?? doctor.role)],
           ['Status',     doctor.is_active ? 'Active' : 'Inactive'],
           ['Last Login', doctor.last_login ? new Date(doctor.last_login).toLocaleString() : '—'],
           ['Member Since', new Date(doctor.created_at).toLocaleDateString()],

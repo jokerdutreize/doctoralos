@@ -101,6 +101,13 @@ def _parse_row(tokens: list[str]):
     age = _safe_float(before[-1])
 
     after = tokens[si + 1:]
+    # Some source rows have the operation date split across lines, leaving a
+    # stray fragment ("2018-09-", "04") right after the status. Reading fixed
+    # positions would then shift every later column by one (this corrupted 6
+    # records in the original import). Skip the fragment if the next token is
+    # the hospitalization number.
+    if len(after) > 1 and not re.fullmatch(r"\d{6,}", after[0]) and re.fullmatch(r"\d{6,}", after[1]):
+        after = after[1:]
 
     # after[0] = hosp_number (7+ digit integer)
     try:

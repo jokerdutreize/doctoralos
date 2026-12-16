@@ -163,7 +163,7 @@ export default function HospitalDashboard() {
       </div>
 
       {/* KPI row 1 */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 14, marginBottom: 14 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: 14, marginBottom: 14 }}>
         <KPI
           label={t('hospitalDash.totalPatients')}
           value={isLoading ? '—' : (kpis?.total_patients ?? 0)}
@@ -173,8 +173,8 @@ export default function HospitalDashboard() {
         />
         <KPI
           label={t('hospitalDash.alivePatients')}
-          value={isLoading ? '—' : `${kpis?.survival_rate ?? 0}%`}
-          sub={isLoading ? undefined : `${kpis?.alive_patients ?? 0} ${t('hospitalDash.aliveFollowup')}`}
+          value={isLoading || kpis?.survival_rate == null ? '—' : `${kpis.survival_rate}%`}
+          sub={isLoading || !kpis ? undefined : t('hospitalDash.aliveOfRecorded', { n: kpis.status_recorded ?? 0 })}
           color={theme.color.success} bg={theme.color.successBg}
           icon={<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 11.08V12a10 10 0 11-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>}
         />
@@ -195,7 +195,7 @@ export default function HospitalDashboard() {
       </div>
 
       {/* KPI row 2 */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 14, marginBottom: 22 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: 14, marginBottom: 22 }}>
         <KPI
           label={t('hospitalDash.avgMeld')}
           value={isLoading ? '—' : (kpis?.avg_meld ?? 0)}
@@ -219,7 +219,7 @@ export default function HospitalDashboard() {
         />
         <KPI
           label={t('hospitalDash.followupRate')}
-          value={isLoading ? '—' : `${kpis ? Math.round((kpis.alive_patients / kpis.total_patients) * 100) : 0}%`}
+          value={isLoading || !kpis || !kpis.total_patients ? '—' : `${Math.round(((kpis.status_recorded ?? 0) / kpis.total_patients) * 100)}%`}
           sub={t('hospitalDash.followupRateSub')}
           color={theme.color.accent} bg={theme.color.accentBg}
           icon={<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>}
@@ -231,7 +231,7 @@ export default function HospitalDashboard() {
         <div style={{ fontSize: 10, fontWeight: 700, color: theme.color.muted, textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 10 }}>
           {t('hospitalDash.transplantPrograms')}
         </div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 14 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: 14 }}>
           {[
             { program: 'WHOLE_LIVER', count: kpis?.whole_liver_count ?? 0, sub: t('dashboard.wholeOrganRecipients'),  color: '#059669', light: '#ECFDF5', border: '#6EE7B7' },
             { program: 'SPLIT_LIVER', count: kpis?.split_liver_count ?? 0, sub: t('dashboard.partialGraftRecipients'), color: '#1565C0', light: '#EFF6FF', border: '#93C5FD' },
@@ -240,9 +240,12 @@ export default function HospitalDashboard() {
           ].map(({ program, count, sub, color, light, border, label }) => (
             <div key={program} style={{
               background: isLoading ? theme.color.surface : light,
-              border: `1px solid ${isLoading ? theme.color.border : border}`,
-              borderRadius: theme.r.lg, padding: '16px 18px',
+              // Longhands only: mixing `border` and `borderLeft` breaks on re-render
+              borderTop: `1px solid ${isLoading ? theme.color.border : border}`,
+              borderRight: `1px solid ${isLoading ? theme.color.border : border}`,
+              borderBottom: `1px solid ${isLoading ? theme.color.border : border}`,
               borderLeft: `4px solid ${color}`,
+              borderRadius: theme.r.lg, padding: '16px 18px',
             }}>
               <div style={{ marginBottom: 6 }}>
                 {['WHOLE_LIVER', 'SPLIT_LIVER'].includes(program)
@@ -262,7 +265,7 @@ export default function HospitalDashboard() {
       </div>
 
       {/* Charts row + Activity feed */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 320px', gap: 18, marginBottom: 18 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))', gap: 18, marginBottom: 18 }}>
 
         {/* Operations by year — WLT vs SLT stacked */}
         <Card title={t('hospitalDash.transplantsByYear')} subtitle={t('hospitalDash.wltSltByYear')}>
@@ -337,7 +340,7 @@ export default function HospitalDashboard() {
       </div>
 
       {/* Second chart row */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 18, marginBottom: 18 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))', gap: 18, marginBottom: 18 }}>
 
         {/* Age distribution */}
         <Card title={t('hospitalDash.ageDist')} subtitle={t('hospitalDash.ageDistSub')}>
@@ -423,7 +426,7 @@ export default function HospitalDashboard() {
       </Card>
 
       {/* Quick nav */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: 12 }}>
         {[
           { to: '/patients',  label: t('hospitalDash.navPatients'),  desc: t('hospitalDash.navPatientsDesc'),  color: theme.color.primary },
           { to: '/alerts',    label: t('hospitalDash.navAlerts'),    desc: t('hospitalDash.navAlertsDesc'),    color: theme.color.danger  },

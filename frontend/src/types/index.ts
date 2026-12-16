@@ -20,6 +20,14 @@ export interface Patient {
   height_cm:        number;
 }
 
+export interface DataQualityFlag {
+  id: number; field: string; code: string; severity: 'error' | 'warning'
+  recorded_value: string; source_value: string; description: string
+  detected_by: string; detected_at: string
+  status: 'open' | 'confirmed' | 'corrected' | 'dismissed'
+  resolved_by_name: string | null; resolved_at: string | null; resolution_note: string
+}
+
 // ── WLT database patient (matches the Django Patient model) ───────────────────
 export interface WLTPatient {
   id:                      number;
@@ -30,6 +38,8 @@ export interface WLTPatient {
   age:                     number | null;
   status:                  'Alive' | 'Dead' | '';
   operation_date:          string | null;   // ISO date
+  date_of_death?:          string | null;
+  last_followup_date?:     string | null;
   hospitalization_number:  string;
   diagnosis_pathological:  number | null;
   diagnosis_etiological:   number | null;
@@ -37,7 +47,8 @@ export interface WLTPatient {
   bmi:                     number | null;
   meld_score:              number | null;
   child_pugh_score:        number | null;
-  child_pugh_category:     'A' | 'B' | 'C' | '';
+  child_pugh_category:     string;   // A | B | C, or an invalid imported value (see data_quality_flags)
+  data_quality_flags?:     DataQualityFlag[];
   cold_ischemia_time:      number | null;
   warm_ischemia_time:      number | null;
   operative_time:          number | null;
@@ -68,6 +79,13 @@ export interface WLTPatient {
   // ── Serializer extras ─────────────────────────────────────────────────────
   mrn:                     string;
   is_critical:             boolean;
+  // ── Assignment & lifecycle ───────────────────────────────────────────────
+  primary_doctor?:         number | null;
+  primary_doctor_name?:    string | null;
+  is_archived?:            boolean;
+  archived_at?:            string | null;
+  created_at?:             string;
+  updated_at?:             string;
 }
 
 export type WLTTimepoint = 'preop' | 'surgery' | 'week1' | 'month1' | 'year1'
@@ -214,7 +232,7 @@ export interface DashboardSummary {
 }
 
 // ── Doctor / Auth ─────────────────────────────────────────────────────────────
-export type DoctorRole = 'doctor' | 'nurse' | 'admin' | 'researcher'
+export type DoctorRole = 'super_admin' | 'admin' | 'doctor' | 'nurse' | 'receptionist' | 'researcher'
 
 export interface DoctorProfile {
   id:         number;
@@ -229,6 +247,9 @@ export interface DoctorProfile {
   is_active:  boolean;
   last_login: string | null;
   created_at: string;
+  /** Effective RBAC permissions computed by the server (accounts/rbac.py). */
+  permissions?: string[];
+  doctor_profile?: { specialty: string; license_number: string; hospital: string; department: string } | null;
 }
 
 export interface AuthTokens {
@@ -305,7 +326,9 @@ export interface HospitalKPIs {
   deceased_patients:    number;
   high_risk:            number;
   critical:             number;
-  survival_rate:        number;
+  survival_rate:        number | null;   // % alive among patients with a recorded status
+  status_recorded?:     number;
+  status_not_recorded?: number;
   avg_meld:             number;
   avg_age:              number;
   whole_liver_count:    number;

@@ -1,0 +1,83 @@
+{
+  "model_version": "f48f182018",
+  "features": [
+    "meld_score",
+    "cold_ischemia_time"
+  ],
+  "n": 427,
+  "n_events": 8,
+  "seed": 20240601,
+  "reproducibility": {
+    "coef_max_abs_diff": 0.0,
+    "intercept_abs_diff": 0.0,
+    "cv_auc_abs_diff": 0.0
+  },
+  "procedures": {
+    "as_reported": {
+      "auc": 0.7321002386634845,
+      "delong_se": 0.09813894763349215,
+      "delong_95ci": [
+        0.5397514358211775,
+        0.9244490415057915
+      ],
+      "note": "train.py: scaler fitted on all rows before LOO; features chosen on this AUC"
+    },
+    "scaler_inside_folds": {
+      "auc": 0.7321002386634845,
+      "delong_se": 0.09813894763349215,
+      "delong_95ci": [
+        0.5397514358211775,
+        0.9244490415057915
+      ],
+      "note": "Scaler refitted in each LOO fold; features fixed to the deployed ones"
+    },
+    "nested_selection": {
+      "auc": 0.7321002386634845,
+      "delong_se": 0.09813894763349215,
+      "delong_95ci": [
+        0.5397514358211775,
+        0.9244490415057915
+      ],
+      "note": "Outer LOO; train.py's selection rule rerun inside each outer training set (inner LOO), so selection never sees the held-out patient",
+      "folds_choosing_meld_plus_cit": 427,
+      "folds": 427
+    }
+  },
+  "sensitivity": {
+    "exclude_meld_below_0_or_above_40": {
+      "n": 416,
+      "n_events": 8,
+      "auc": 0.7365196078431373,
+      "delong_95ci": [
+        0.5357656599152633,
+        0.9372735557710113
+      ]
+    },
+    "exclude_meld_outside_6_to_40": {
+      "n": 343,
+      "n_events": 8,
+      "auc": 0.682089552238806,
+      "delong_95ci": [
+        0.4623491351118535,
+        0.9018299693657584
+      ]
+    }
+  },
+  "repeated_cv": {
+    "scheme": "4-fold stratified x 200 repeats, scaler inside folds, pooled AUC per repeat",
+    "median": 0.7256861575178997,
+    "p2_5": 0.6661247016706444,
+    "p97_5": 0.7679072195704058
+  },
+  "calibration": {
+    "mean_predicted": 0.37482858426763604,
+    "observed_rate": 0.01873536299765808,
+    "calibration_in_the_large_ratio": 20.006475685285075,
+    "calibration_slope": 0.6345216253420377,
+    "brier": 0.18438902626319056,
+    "brier_of_predicting_observed_rate": 0.018384349171004063,
+    "note": "class_weight='balanced' reweights the 8 deaths to half the training weight, so outputs are not probabilities of death on this cohort's scale."
+  },
+  "events_per_variable": 4.0,
+  "evaluated_at": "2026-12-16T11:54:31.964349+00:00"
+}
