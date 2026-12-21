@@ -287,7 +287,7 @@ function GlobalSearch() {
     setQuery('')
     setResults([])
     setActiveIdx(-1)
-    navigate('/')
+    navigate(`/patients/${p.id}`)
   }
 
   function clearFilters() {

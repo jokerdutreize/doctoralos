@@ -40,7 +40,7 @@ export default function Alerts() {
 
           return (
             <div key={p.id}
-              onClick={() => { setSelected(p); navigate('/') }}
+              onClick={() => { setSelected(p); navigate(`/patients/${p.id}`) }}
               style={{
                 display: 'grid', gridTemplateColumns: '4px 1fr auto auto auto auto',
                 alignItems: 'center', gap: 16, padding: '12px 10px',

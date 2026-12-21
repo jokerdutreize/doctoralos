@@ -42,7 +42,7 @@ function PatientDashboard() {
 
   function selectCriticalPatient(p: WLTPatient) {
     setSelected(p)
-    navigate('/')
+    navigate(`/patients/${p.id}`)
   }
 
   const summaryData = wltSummary ?? (sumState.status === 'success' ? sumState.data : null)
