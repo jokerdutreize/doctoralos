@@ -40,12 +40,15 @@ class Command(BaseCommand):
         parser.add_argument("--apply", action="store_true", help="Make the changes (default: report only).")
         parser.add_argument("--output", help="File outside the repository for the new passwords (required with --apply).")
         parser.add_argument("--keep-sessions", action="store_true", help="Rotate passwords but do not revoke logins.")
+        parser.add_argument("--all", action="store_true",
+                            help="Rotate every account with a usable password (e.g. after copying a database "
+                                 "whose passwords were shared), not only those using a published one.")
 
     def handle(self, *args, **opts):
         exposed = [u for u in User.objects.all().order_by("email")
-                   if u.has_usable_password() and any(u.check_password(p) for p in PUBLISHED)]
+                   if u.has_usable_password() and (opts["all"] or any(u.check_password(p) for p in PUBLISHED))]
         outstanding = OutstandingToken.objects.exclude(id__in=BlacklistedToken.objects.values("token_id")).count()
-        self.stdout.write(f"Accounts using a published password: {len(exposed)}")
+        self.stdout.write(f"Accounts to rotate ({'all with a password' if opts['all'] else 'using a published password'}): {len(exposed)}")
         for u in exposed:
             self.stdout.write(f"  {u.email}  ({u.role}){'' if u.is_active else '  [inactive]'}")
         self.stdout.write(f"Refresh tokens not yet blacklisted: {outstanding}; sessions: {Session.objects.count()}")

@@ -140,3 +140,24 @@ class PseudonymizePatients(APITestCase):
         self.assertNotEqual(self.m.name, self.f.name)
         self.assertEqual((self.m.patient_id, self.m.meld_score), ("P1", 12.5))
         self.assertEqual((self.m.phone, self.m.emergency_contact_name), ("", ""))
+
+    def test_ids_replaced_everywhere_but_not_credentials(self):
+        self.m.patient_id, self.m.hospitalization_number = "201912345", "1640633"
+        self.m.save()
+        slt = Patient.objects.create(patient_id="SLT-1777777", hospitalization_number="1777777", name="S", sex=1)
+        flag = DataQualityFlag.objects.create(patient=self.f, field="hospitalization_number", code="x",
+                                              severity="error", recorded_value="2018-09-", source_value="1555555",
+                                              description="source has 1555555; see 201912345")
+        user = User.objects.create_user("h@t.org", "pw-1640633-x", first_name="A", last_name="B", role="doctor")
+        hashed = user.password
+        call_command("pseudonymize_patients", "--confirm", "--ids", stdout=StringIO())
+        self.m.refresh_from_db(); slt.refresh_from_db(); flag.refresh_from_db(); user.refresh_from_db()
+        self.assertRegex(self.m.patient_id, r"^PS\d{7}$")
+        self.assertRegex(self.m.hospitalization_number, r"^HN\d{7}$")
+        self.assertRegex(slt.patient_id, r"^SLT-PS\d{7}$")
+        self.assertEqual(flag.recorded_value, "2018-09-")           # not an identifier: kept
+        self.assertRegex(flag.source_value, r"^HN\d{7}$")
+        self.assertNotIn("1555555", flag.description)
+        self.assertIn(self.m.patient_id, flag.description)          # cross-reference follows the new ID
+        self.assertEqual(user.password, hashed)
+        self.assertEqual(self.m.meld_score, 12.5)
