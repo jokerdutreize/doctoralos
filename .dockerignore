@@ -1,0 +1,21 @@
+# Never ship patient data, local databases or secrets in the image.
+.git
+**/.env
+**/.env.*
+**/*.sqlite3
+**/*.sqlite3-*
+**/*.csv
+**/*.xlsx
+**/*.sql
+**/*.dump
+**/WLT_PATIENTS*
+**/fixtures/*seed*
+ml-service/data/
+ml-service/venv/
+core/venv/
+core/staticfiles/
+core/frontend_dist/
+frontend/node_modules/
+frontend/dist/
+**/__pycache__/
+**/node_modules/

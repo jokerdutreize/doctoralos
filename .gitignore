@@ -35,3 +35,6 @@ core/patients/fixtures/wlt_seed.json
 *.sql
 WLT_PATIENTS*.txt
 .dtl-local/
+
+# Frontend build copied into the backend image
+core/frontend_dist/

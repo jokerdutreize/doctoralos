@@ -1,33 +1,19 @@
+# Render Blueprint: one free web service (Docker) serving the API and the React app.
+# Database: external PostgreSQL (e.g. Neon free tier), given as DATABASE_URL.
+# Render asks for DATABASE_URL when the Blueprint is created (sync: false).
 services:
   - type: web
-    name: dtl-backend
-    runtime: python
+    name: dtl-app
+    runtime: docker
     plan: free
-    rootDir: core
-    buildCommand: "pip install -r requirements.txt && python manage.py collectstatic --noinput && python manage.py migrate"
-    startCommand: "gunicorn config.wsgi:application --bind 0.0.0.0:$PORT"
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /healthz
+    autoDeploy: true
     envVars:
       - key: DJANGO_DEBUG
         value: "False"
       - key: DJANGO_SECRET_KEY
         generateValue: true
-      # Persistent PostgreSQL connection string (required in production; the
-      # app refuses to start without it). Set it in the Render dashboard.
       - key: DATABASE_URL
         sync: false
-      - key: FRONTEND_HOST
-        fromService:
-          type: web
-          name: dtl-frontend
-          property: host
-
-  - type: web
-    name: dtl-frontend
-    runtime: static
-    rootDir: frontend
-    buildCommand: "npm install && VITE_API_BASE_URL=https://dtl-backend-naen.onrender.com/api npx vite build"
-    staticPublishPath: dist
-    routes:
-      - type: rewrite
-        source: /*
-        destination: /index.html
