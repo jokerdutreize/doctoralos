@@ -114,3 +114,29 @@ class DataQualityTests(APITestCase):
         self.assertIn(self.client.post(self.resolve_url(f), body, format="json").status_code, (403, 404))
         f.refresh_from_db()
         self.assertEqual(f.status, "open")
+
+
+class PseudonymizePatients(APITestCase):
+    """pseudonymize_patients: names replaced, clinical values and IDs untouched, dry run writes nothing."""
+
+    def setUp(self):
+        self.m = Patient.objects.create(patient_id="P1", name="Zed Original Male", sex=1, meld_score=12.5,
+                                        phone="123", emergency_contact_name="Kin")
+        self.f = Patient.objects.create(patient_id="P2", name="Yva Original Female", sex=2, meld_score=20)
+
+    def test_dry_run_changes_nothing(self):
+        call_command("pseudonymize_patients", stdout=StringIO())
+        self.m.refresh_from_db()
+        self.assertEqual(self.m.name, "Zed Original Male")
+
+    def test_confirm_replaces_names_only(self):
+        call_command("pseudonymize_patients", "--confirm", stdout=StringIO())
+        from patients.management.commands.pseudonymize_patients import FEMALE, MALE
+        self.m.refresh_from_db(); self.f.refresh_from_db()
+        self.assertNotIn("Original", self.m.name + self.f.name)
+        self.assertIn(self.m.first_name, MALE)
+        self.assertIn(self.f.first_name, FEMALE)
+        self.assertEqual(self.m.name, f"{self.m.first_name} {self.m.last_name}")
+        self.assertNotEqual(self.m.name, self.f.name)
+        self.assertEqual((self.m.patient_id, self.m.meld_score), ("P1", 12.5))
+        self.assertEqual((self.m.phone, self.m.emergency_contact_name), ("", ""))

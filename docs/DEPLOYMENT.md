@@ -31,7 +31,16 @@ DATABASE_URL='postgresql://...' DJANGO_DEBUG=False DJANGO_SECRET_KEY=local-admin
 Create the other users from **Admin → Users** in the app.
 
 ## 4. Optional: copy existing data
-Load a dump of the local database (`dumpdata --format xml`, see DATABASE.md), then check it with
+Deploy a **pseudonymized copy**, never the clinical original:
+```bash
+cp db.sqlite3 ~/.dtl-local/prod_seed.sqlite3
+DATABASE_URL=sqlite:///C:/Users/<you>/.dtl-local/prod_seed.sqlite3 python manage.py pseudonymize_patients --confirm
+```
+This replaces every patient name with a random, sex-matched fictitious one and clears contact fields. No
+mapping is kept. It refuses to run on `core/db.sqlite3`. Patient IDs, hospitalization numbers, dates and
+clinical values stay as they are.
+
+Then load a dump of that copy (`dumpdata --format xml`, see DATABASE.md), then check it with
 `python manage.py verify_migration --source db.sqlite3`. Afterwards, rotate any accounts that still have
 published passwords: `rotate_compromised_credentials --apply --output <file outside the repo>`.
 
